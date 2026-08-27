@@ -20,6 +20,7 @@ import com.github.damontecres.wholphin.data.RememberedTabDao
 import com.github.damontecres.wholphin.data.SeerrServerDao
 import com.github.damontecres.wholphin.data.SeriesTrackChoiceDao
 import com.github.damontecres.wholphin.data.ServerPreferencesDao
+import com.github.damontecres.wholphin.data.WatchlistDao
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.AppPreferencesSerializer
 import dagger.Module
@@ -82,7 +83,7 @@ object DatabaseModule {
 
     @Provides
     @Singleton
-    fun seriesTrackChoiceTabDao(db: AppDatabase): SeriesTrackChoiceDao = db.seriesTrackChoiceDao()
+    fun watchlistDao(db: AppDatabase): WatchlistDao = db.watchlistDao()
 
     @Provides
     @Singleton
