@@ -22,8 +22,14 @@ import com.github.damontecres.wholphin.ui.util.ResStringProvider
 import com.github.damontecres.wholphin.ui.util.StringProvider
 import com.github.damontecres.wholphin.ui.util.StringStringProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -211,11 +217,21 @@ class HomeSettingsService
             Timber.v("Getting setting for %s", user.id)
             val settings =
                 try {
-                    fetchSettingsFor(user.id, user.config.homeSettingsSource)
-                } catch (ex: CancellationException) {
-                    throw ex
+                    val local = loadFromLocal(userId)
+                    Timber.v("Found local? %s", local != null)
+                    // Ignore an empty saved layout (e.g. persisted before load finished) and fall
+                    // through to the server / default so the home page can never end up blank.
+                    local?.takeIf { it.rows.isNotEmpty() }
                 } catch (ex: Exception) {
-                    Timber.e(ex, "Error loading settings for %s", user.config.homeSettingsSource)
+                    Timber.w(ex, "Error loading local settings")
+                    // TODO show toast?
+                    null
+                } ?: try {
+                    val remote = loadFromServer(userId)
+                    Timber.v("Found remote? %s", remote != null)
+                    remote?.takeIf { it.rows.isNotEmpty() }
+                } catch (ex: Exception) {
+                    Timber.w(ex, "Error loading remote settings")
                     null
                 }
             Timber.v("Found settings: %s", settings != null)
@@ -321,14 +337,30 @@ class HomeSettingsService
 
             // 4. Taste-ranked genre rows: the categories the user watches most, first. Shows before
             // movies since that is the heavier usage. Each row shows unplayed titles in that genre.
+            // Rank both libraries in parallel so this doesn't delay the first paint. Titles are
+            // suffixed ("Comedy Shows" / "Comedy Movies") so a genre shared by both isn't ambiguous.
+            val (showGenres, movieGenres) =
+                coroutineScope {
+                    val shows =
+                        async {
+                            showLib?.let { rankedGenres(userId, it.itemId, BaseItemKind.SERIES, MAX_GENRE_ROWS) }.orEmpty()
+                        }
+                    val movies =
+                        async {
+                            movieLib?.let { rankedGenres(userId, it.itemId, BaseItemKind.MOVIE, MAX_GENRE_ROWS) }.orEmpty()
+                        }
+                    shows.await() to movies.await()
+                }
             showLib?.let { lib ->
-                rankedGenres(userId, lib.itemId, BaseItemKind.SERIES, MAX_GENRE_ROWS).forEach { (gid, gname) ->
-                    add(StringStringProvider(gname), genreRow(gname, lib.itemId, BaseItemKind.SERIES, gid))
+                showGenres.forEach { (gid, gname) ->
+                    val label = "$gname Shows"
+                    add(StringStringProvider(label), genreRow(label, lib.itemId, BaseItemKind.SERIES, gid))
                 }
             }
             movieLib?.let { lib ->
-                rankedGenres(userId, lib.itemId, BaseItemKind.MOVIE, MAX_GENRE_ROWS).forEach { (gid, gname) ->
-                    add(StringStringProvider(gname), genreRow(gname, lib.itemId, BaseItemKind.MOVIE, gid))
+                movieGenres.forEach { (gid, gname) ->
+                    val label = "$gname Movies"
+                    add(StringStringProvider(label), genreRow(label, lib.itemId, BaseItemKind.MOVIE, gid))
                 }
             }
 
@@ -395,7 +427,8 @@ class HomeSettingsService
                                 fields = listOf(ItemFields.GENRES),
                                 sortBy = listOf(ItemSortBy.DATE_PLAYED),
                                 sortOrder = listOf(SortOrder.DESCENDING),
-                                limit = 500,
+                                // Recent 150 plays are plenty to gauge taste and keep this query light
+                                limit = 150,
                                 enableTotalRecordCount = false,
                                 imageTypeLimit = 0,
                             ),
@@ -693,6 +726,634 @@ class HomeSettingsService
             } catch (ex: Exception) {
                 Timber.e(ex, "Could not get name for %s", itemId)
                 ResStringProvider(R.string.unknown)
+            }
+
+        /**
+         * Fetch the data from the server for a given [HomeRowConfig]
+         */
+        suspend fun fetchDataForRow(
+            row: HomeRowConfig,
+            scope: CoroutineScope,
+            prefs: HomePagePreferences,
+            userDto: ServerUserConfig,
+            libraries: List<Library>,
+            limit: Int = prefs.maxItemsPerRow,
+            isRefresh: Boolean,
+            usePaging: Boolean = false,
+        ): HomeRowLoadingState =
+            when (row) {
+                is HomeRowConfig.ContinueWatching -> {
+                    val resume =
+                        latestNextUpService.getResume(
+                            userDto.id,
+                            limit,
+                            true,
+                            row.viewOptions.useSeries,
+                        )
+
+                    Success(
+                        title = ResStringProvider(R.string.continue_watching),
+                        items = resume,
+                        viewOptions = row.viewOptions,
+                        rowType = row,
+                        showViewMore = resume.size >= limit,
+                    )
+                }
+
+                is HomeRowConfig.NextUp -> {
+                    val nextUp =
+                        latestNextUpService.getNextUp(
+                            userDto.id,
+                            limit,
+                            prefs.enableRewatchingNextUp,
+                            false,
+                            prefs.maxDaysNextUp,
+                            row.viewOptions.useSeries,
+                        )
+
+                    Success(
+                        title = ResStringProvider(R.string.next_up),
+                        items = nextUp,
+                        viewOptions = row.viewOptions,
+                        rowType = row,
+                        showViewMore = nextUp.size >= limit,
+                    )
+                }
+
+                is HomeRowConfig.ContinueWatchingCombined -> {
+                    val resume =
+                        latestNextUpService.getResume(
+                            userDto.id,
+                            limit,
+                            true,
+                            row.viewOptions.useSeries,
+                        )
+                    val nextUp =
+                        latestNextUpService.getNextUp(
+                            userDto.id,
+                            limit,
+                            prefs.enableRewatchingNextUp,
+                            false,
+                            prefs.maxDaysNextUp,
+                            row.viewOptions.useSeries,
+                        )
+                    val combined = latestNextUpService.buildCombined(resume, nextUp)
+
+                    Success(
+                        title = ResStringProvider(R.string.continue_watching),
+                        items = combined.take(limit),
+                        viewOptions = row.viewOptions,
+                        rowType = row,
+                        showViewMore = combined.size >= limit,
+                    )
+                }
+
+                is HomeRowConfig.Genres -> {
+                    val request =
+                        GetGenresRequest(
+                            parentId = row.parentId,
+                            userId = userDto.id,
+                            limit = limit,
+                        )
+                    val items =
+                        GetGenresRequestHandler
+                            .execute(api, request)
+                            .content.items
+                    val genreIds = items.map { it.id }
+                    val genreImages =
+                        getGenreImageMap(
+                            api = api,
+                            userId = serverRepository.currentUser?.id,
+                            scope = scope,
+                            imageUrlService = imageUrlService,
+                            genres = genreIds,
+                            parentId = row.parentId,
+                            includeItemTypes = null,
+                            cardWidthPx = null,
+                            useCache = isRefresh,
+                        )
+                    val library =
+                        libraries
+                            .firstOrNull { it.itemId == row.parentId }
+
+                    val title =
+                        library?.name?.let { ResArgStringProvider(R.string.genres_in, it) }
+                            ?: ResStringProvider(R.string.genres)
+                    val genres =
+                        items.map {
+                            BaseItem(
+                                it,
+                                false,
+                                genreImages[it.id],
+                                createGenreDestination(
+                                    genreId = it.id,
+                                    genreName = it.name ?: "",
+                                    parentId = row.parentId,
+                                    parentName = library?.name,
+                                    includeItemTypes =
+                                        library?.collectionType?.let {
+                                            getTypeFor(it)?.let {
+                                                listOf(it)
+                                            }
+                                        },
+                                    collectionType =
+                                        library?.collectionType
+                                            ?: CollectionType.UNKNOWN,
+                                ),
+                            )
+                        }
+
+                    Success(
+                        title,
+                        genres,
+                        viewOptions = row.viewOptions,
+                        rowType = row,
+                        showViewMore = genres.size >= limit,
+                    )
+                }
+
+                is HomeRowConfig.Studios -> {
+                    val request =
+                        GetStudiosRequest(
+                            parentId = row.parentId,
+                            userId = userDto.id,
+                            limit = limit,
+                            includeItemTypes = listOf(BaseItemKind.SERIES),
+                        )
+                    val items =
+                        GetStudiosRequestHandler
+                            .execute(api, request)
+                            .content.items
+                    val library =
+                        libraries
+                            .firstOrNull { it.itemId == row.parentId }
+                    val title =
+                        library?.name?.let { ResArgStringProvider(R.string.studios_in, it) }
+                            ?: ResStringProvider(R.string.studios)
+                    val studios =
+                        items.map {
+                            val imageUrl =
+                                imageUrlService.getItemImageUrl(
+                                    itemId = it.id,
+                                    imageType = ImageType.THUMB,
+                                )
+                            BaseItem(
+                                it,
+                                false,
+                                imageUrl,
+                                createStudioDestination(
+                                    studioId = it.id,
+                                    name = it.name ?: "",
+                                    parentId = row.parentId,
+                                    parentName = library?.name,
+                                    includeItemTypes =
+                                        library?.collectionType?.let {
+                                            getTypeFor(it)?.let {
+                                                listOf(it)
+                                            }
+                                        },
+                                ),
+                            )
+                        }
+
+                    Success(
+                        title,
+                        studios,
+                        viewOptions = row.viewOptions,
+                        showViewMore = studios.size >= limit,
+                    )
+                }
+
+                is HomeRowConfig.RecentlyAdded -> {
+                    val library = libraries.firstOrNull { it.itemId == row.parentId }
+                    val title = getRecentlyAddedTitle(library?.name)
+                    val request =
+                        GetLatestMediaRequest(
+                            fields = library.itemFields,
+                            imageTypeLimit = 1,
+                            parentId = row.parentId,
+                            groupItems = true,
+                            limit = limit,
+                            isPlayed = null, // Server will handle user's preference
+                        )
+                    val latest =
+                        api.userLibraryApi
+                            .getLatestMedia(request)
+                            .content
+                            .map { BaseItem(it, row.viewOptions.useSeries) }
+                            .let {
+                                Success(
+                                    title,
+                                    it,
+                                    row.viewOptions,
+                                    rowType = row,
+                                    showViewMore = it.size >= limit,
+                                )
+                            }
+                    latest
+                }
+
+                is HomeRowConfig.RecentlyReleased -> {
+                    val library = libraries.firstOrNull { it.itemId == row.parentId }
+                    val title =
+                        library?.name?.let {
+                            ResArgStringProvider(R.string.recently_released_in, it)
+                        } ?: ResStringProvider(R.string.recently_released)
+                    val request =
+                        GetItemsRequest(
+                            parentId = row.parentId,
+                            limit = limit,
+                            sortBy =
+                                listOf(
+                                    ItemSortBy.PREMIERE_DATE,
+                                    ItemSortBy.SERIES_SORT_NAME,
+                                    ItemSortBy.AIRED_EPISODE_ORDER,
+                                ),
+                            sortOrder =
+                                listOf(
+                                    SortOrder.DESCENDING,
+                                    SortOrder.ASCENDING,
+                                    SortOrder.DESCENDING,
+                                ),
+                            fields = library.itemFields,
+                            recursive = true,
+                            maxPremiereDate = LocalDateTime.now(),
+                            isUnaired = false,
+                        )
+                    if (usePaging) {
+                        ApiRequestPager(
+                            api,
+                            request,
+                            GetItemsRequestHandler,
+                            scope,
+                            useSeriesForPrimary = row.viewOptions.useSeries,
+                        ).init()
+                    } else {
+                        GetItemsRequestHandler
+                            .execute(api, request)
+                            .content.items
+                            .map { BaseItem.from(it, api, row.viewOptions.useSeries) }
+                    }.let {
+                        Success(
+                            title,
+                            it,
+                            row.viewOptions,
+                            rowType = row,
+                            showViewMore = it.size >= limit,
+                        )
+                    }
+                }
+
+                is HomeRowConfig.ByParent -> {
+                    val library = libraries.firstOrNull { it.itemId == row.parentId }
+                    val request =
+                        GetItemsRequest(
+                            userId = userDto.id,
+                            parentId = row.parentId,
+                            recursive = row.recursive,
+                            sortBy =
+                                row.sort?.let {
+                                    buildList {
+                                        if (it.sort == ItemSortBy.RANDOM) {
+                                            add(ItemSortBy.SORT_NAME)
+                                            add(ItemSortBy.RANDOM)
+                                        } else {
+                                            add(it.sort)
+                                            if (it.sort != ItemSortBy.SORT_NAME) {
+                                                add(ItemSortBy.SORT_NAME)
+                                            }
+                                        }
+                                    }
+                                },
+                            sortOrder =
+                                row.sort?.let {
+                                    buildList {
+                                        if (it.sort == ItemSortBy.RANDOM) {
+                                            add(SortOrder.ASCENDING)
+                                            add(it.direction)
+                                        } else {
+                                            add(it.direction)
+                                            if (it.sort != ItemSortBy.SORT_NAME) {
+                                                add(SortOrder.ASCENDING)
+                                            }
+                                        }
+                                    }
+                                },
+                            limit = limit,
+                            fields = library.itemFields,
+                        )
+
+                    // Not using getItemName because we want to throw the 404
+                    val title =
+                        api.userLibraryApi
+                            .getItem(
+                                userId = serverRepository.currentUser?.id,
+                                itemId = row.parentId,
+                            ).content.name
+                            ?.let { StringStringProvider(it) }
+                            ?: ResStringProvider(R.string.collection)
+                    if (usePaging) {
+                        ApiRequestPager(
+                            api,
+                            request,
+                            GetItemsRequestHandler,
+                            scope,
+                            useSeriesForPrimary = row.viewOptions.useSeries,
+                        ).init()
+                    } else {
+                        GetItemsRequestHandler
+                            .execute(api, request)
+                            .content.items
+                            .map { BaseItem(it, row.viewOptions.useSeries) }
+                    }.let {
+                        Success(
+                            title,
+                            it,
+                            row.viewOptions,
+                            rowType = row,
+                            showViewMore = it.size >= limit,
+                        )
+                    }
+                }
+
+                is HomeRowConfig.GetItems -> {
+                    val request =
+                        row.getItems.let {
+                            if (it.limit == null) {
+                                it.copy(
+                                    userId = userDto.id,
+                                    limit = limit,
+                                )
+                            } else {
+                                it.copy(
+                                    userId = userDto.id,
+                                )
+                            }
+                        }
+                    if (usePaging) {
+                        ApiRequestPager(
+                            api,
+                            request,
+                            GetItemsRequestHandler,
+                            scope,
+                            useSeriesForPrimary = row.viewOptions.useSeries,
+                        ).init()
+                    } else {
+                        GetItemsRequestHandler
+                            .execute(api, request)
+                            .content.items
+                            .map { BaseItem(it, row.viewOptions.useSeries) }
+                    }.let {
+                        Success(
+                            StringStringProvider(row.name),
+                            it,
+                            row.viewOptions,
+                            rowType = row,
+                            showViewMore = it.size >= limit,
+                        )
+                    }
+                }
+
+                is HomeRowConfig.Favorite -> {
+                    val title =
+                        ResProviderStringProvider(
+                            R.string.favorite_items_title,
+                            ResStringProvider(formatTypeName(row.kind)),
+                        )
+                    val resultList =
+                        when (row.kind) {
+                            BaseItemKind.PERSON -> {
+                                val request =
+                                    GetPersonsRequest(
+                                        userId = userDto.id,
+                                        limit = limit,
+                                        fields = HomeItemFields,
+                                        isFavorite = true,
+                                        enableImages = true,
+                                        enableImageTypes = listOf(ImageType.PRIMARY),
+                                    )
+
+                                GetPersonsHandler.execute(api, request).toBaseItems()
+                            }
+
+                            BaseItemKind.MUSIC_ARTIST -> {
+                                val request =
+                                    GetArtistsRequest(
+                                        userId = userDto.id,
+                                        limit = limit,
+                                        fields = HomeItemFields,
+                                        isFavorite = true,
+                                    )
+                                if (usePaging) {
+                                    ApiRequestPager(
+                                        api,
+                                        request,
+                                        GetArtistsHandler,
+                                        scope,
+                                        useSeriesForPrimary = row.viewOptions.useSeries,
+                                    ).init()
+                                } else {
+                                    GetArtistsHandler
+                                        .execute(api, request)
+                                        .toBaseItems(row.viewOptions.useSeries)
+                                }
+                            }
+
+                            else -> {
+                                val fields =
+                                    if (row.kind == BaseItemKind.BOX_SET) {
+                                        HomeItemFieldsBoxSets
+                                    } else {
+                                        HomeItemFields
+                                    }
+                                val request =
+                                    GetItemsRequest(
+                                        userId = userDto.id,
+                                        recursive = true,
+                                        limit = limit,
+                                        fields = fields,
+                                        includeItemTypes = listOf(row.kind),
+                                        isFavorite = true,
+                                    )
+                                if (usePaging) {
+                                    ApiRequestPager(
+                                        api,
+                                        request,
+                                        GetItemsRequestHandler,
+                                        scope,
+                                        useSeriesForPrimary = row.viewOptions.useSeries,
+                                    ).init()
+                                } else {
+                                    GetItemsRequestHandler
+                                        .execute(api, request)
+                                        .toBaseItems(row.viewOptions.useSeries)
+                                }
+                            }
+                        }
+                    resultList.let {
+                        Success(
+                            title,
+                            it,
+                            row.viewOptions,
+                            rowType = row,
+                            showViewMore = it.size >= limit,
+                        )
+                    }
+                }
+
+                is HomeRowConfig.Recordings -> {
+                    val request =
+                        GetRecordingsRequest(
+                            userId = userDto.id,
+                            isInProgress = true,
+                            fields = HomeItemFields,
+                            limit = limit,
+                            enableImages = true,
+                            enableUserData = true,
+                            enableTotalRecordCount = false,
+                        )
+                    if (usePaging) {
+                        ApiRequestPager(
+                            api,
+                            request,
+                            GetRecordingsRequestHandler,
+                            scope,
+                            useSeriesForPrimary = row.viewOptions.useSeries,
+                        ).init()
+                    } else {
+                        api.liveTvApi
+                            .getRecordings(request)
+                            .content.items
+                            .map { BaseItem(it, row.viewOptions.useSeries) }
+                    }.let {
+                        Success(
+                            ResStringProvider(R.string.active_recordings),
+                            it,
+                            row.viewOptions,
+                            rowType = row,
+                            showViewMore = it.size >= limit,
+                        )
+                    }
+                }
+
+                is HomeRowConfig.TvPrograms -> {
+                    val request =
+                        GetProgramsDto(
+                            userId = userDto.id,
+                            fields = ProgramItemFields,
+                            limit = limit,
+                            enableUserData = true,
+                            enableImages = true,
+                            enableImageTypes = listOf(ImageType.PRIMARY, ImageType.LOGO),
+                            imageTypeLimit = 1,
+                            isAiring = true,
+                            minEndDate = DateTime.now().plusMinutes(1),
+                        )
+                    if (usePaging) {
+                        ApiRequestPager(
+                            api,
+                            request,
+                            GetProgramsDtoHandler,
+                            scope,
+                            useSeriesForPrimary = row.viewOptions.useSeries,
+                        ).init()
+                    } else {
+                        api.liveTvApi
+                            .getPrograms(request)
+                            .content.items
+                            .map { BaseItem(it, row.viewOptions.useSeries) }
+                    }.let {
+                        Success(
+                            ResStringProvider(R.string.watch_live),
+                            it,
+                            row.viewOptions,
+                            rowType = row,
+                            showViewMore = it.size >= limit,
+                        )
+                    }
+                }
+
+                is HomeRowConfig.TvChannels -> {
+                    val request =
+                        GetLiveTvChannelsRequest(
+                            userId = userDto.id,
+                            fields = HomeItemFields,
+                            limit = limit,
+                            enableImages = true,
+                        )
+                    if (usePaging) {
+                        ApiRequestPager(
+                            api,
+                            request,
+                            GetLiveTvChannelsRequestHandler,
+                            scope,
+                            useSeriesForPrimary = row.viewOptions.useSeries,
+                        ).init()
+                    } else {
+                        api.liveTvApi
+                            .getLiveTvChannels(request)
+                            .toBaseItems(api, row.viewOptions.useSeries)
+                    }.let {
+                        Success(
+                            ResStringProvider(R.string.channels),
+                            it,
+                            row.viewOptions,
+                            rowType = row,
+                            showViewMore = it.size >= limit,
+                        )
+                    }
+                }
+
+                is HomeRowConfig.Suggestions -> {
+                    val library =
+                        api.userLibraryApi
+                            .getItem(itemId = row.parentId)
+                            .content
+                    val title = ResArgStringProvider(R.string.suggestions_for, library.name ?: "")
+                    val itemKind = SuggestionsWorker.getTypeForCollection(library.collectionType)
+                    if (itemKind != null) {
+                        // The suggestions flow first emits Loading (cold cache) then the real result
+                        // once the worker finishes. Wait for a settled value instead of grabbing the
+                        // initial Loading, else the row is stuck on "Loading" until a manual refresh.
+                        val suggestions =
+                            withTimeoutOrNull(25_000L) {
+                                suggestionService
+                                    .getSuggestionsFlow(row.parentId, itemKind)
+                                    .first { it !is SuggestionsResource.Loading }
+                            }
+                        when (suggestions) {
+                            SuggestionsResource.Empty -> {
+                                Success(
+                                    title,
+                                    listOf(),
+                                    row.viewOptions,
+                                    rowType = row,
+                                )
+                            }
+
+                            is SuggestionsResource.Success -> {
+                                Success(
+                                    title,
+                                    suggestions.items,
+                                    row.viewOptions,
+                                    rowType = row,
+                                    showViewMore = suggestions.items.size >= limit,
+                                )
+                            }
+
+                            SuggestionsResource.Loading,
+                            null,
+                            -> {
+                                HomeRowLoadingState.Loading(title)
+                            }
+                        }
+                    } else {
+                        HomeRowLoadingState.Error(
+                            title = title,
+                            message = "Unsupported type ${library.collectionType}",
+                        )
+                    }
+                }
             }
 
         companion object {
