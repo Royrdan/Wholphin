@@ -46,7 +46,13 @@ class StreamChoiceService
     ) {
         private val userConfig: UserConfiguration? get() = serverRepository.currentUserDto?.configuration
 
-        suspend fun saveSeriesTrackChoice(
+        // The internal ExoPlayer engine can't decode these lossless/HD audio codecs on this
+        // hardware (no native decoder, no passthrough) -> picking one yields silence, or a failed
+        // transcode on remote/.strm sources. Rank a decodable track (AC3/EAC3/AAC/FLAC/...) above
+        // these when a choice exists.
+        private val undecodableAudioCodecs = setOf("dts", "dca", "truehd", "mlp")
+
+        suspend fun updateAudio(
             dto: BaseItemDto,
             type: MediaStreamType,
             stream: RelativeMediaStream?,
@@ -157,26 +163,30 @@ class StreamChoiceService
             prefs: UserPreferences,
         ): StreamChoiceResult =
             if (itemPlayback?.audioIndexEnabled == true) {
-                candidates.firstOrNull { it.index == itemPlayback.audioIndex } with
-                    StreamChoiceReason.Item(
-                        itemPlayback,
-                    )
-            } else if (stc.isNotEmpty()) {
-                val first = stc.first()
-                val result = scoreStreams(candidates, first)
-                if (result == null) {
-                    null with StreamChoiceReason.from(first)
-                } else if (result.isEmpty() && stc.size > 1) {
-                    // SeriesTrackChoice did not apply to any streams, but there are more options
-                    chooseAudioStream(candidates, itemPlayback, stc.subList(1, stc.size), prefs)
-                } else if (result.isEmpty()) {
-                    // SeriesTrackChoice did not apply to any streams, so use regular selection logic
-                    Timber.v("No audio STC applied")
-                    chooseAudioStream(candidates, itemPlayback, emptyList(), prefs)
+                candidates.firstOrNull { it.index == itemPlayback.audioIndex }
+            } else {
+                val seriesLang =
+                    playbackLanguageChoice?.audioLanguage?.takeIf { it.isNotNullOrBlank() }
+                // If the user has chosen a different language for the series, prefer that
+                val audioLanguage =
+                    seriesLang ?: getPreferredLanguage(MediaStreamType.AUDIO, prefs, userConfig)
+                // Rank: preferred language first, then a player-decodable codec (avoid DTS/TrueHD),
+                // then the default-disposition track, then most channels.
+                if (audioLanguage.isNotNullOrBlank()) {
+                    candidates
+                        .sortedWith(
+                            compareByDescending<MediaStream> { it.language == audioLanguage }
+                                .thenBy { it.codec?.lowercase() in undecodableAudioCodecs }
+                                .thenByDescending { it.isDefault }
+                                .thenByDescending { it.channels },
+                        ).firstOrNull()
                 } else {
-                    // Otherwise, use the best scored stream
-                    Timber.v("Using audio STC from %s", first.parentId)
-                    result.first().stream with StreamChoiceReason.from(first, result)
+                    candidates
+                        .sortedWith(
+                            compareBy<MediaStream> { it.codec?.lowercase() in undecodableAudioCodecs }
+                                .thenByDescending { it.isDefault }
+                                .thenByDescending { it.channels },
+                        ).firstOrNull()
                 }
             } else {
                 val audioLanguage = getPreferredLanguage(MediaStreamType.AUDIO, prefs, userConfig)
