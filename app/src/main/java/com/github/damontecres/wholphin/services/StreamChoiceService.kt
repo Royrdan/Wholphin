@@ -420,41 +420,75 @@ class StreamChoiceService
         }
 
         /**
-         * Recursively calls [chooseSubtitleStream] based on [result] and [stc]
+         * Fallback for remote .strm sources whose PlaybackInfo returns an empty stream list: the
+         * subtitle menu is synthesised from the player's own demuxed text tracks (which carry no
+         * forced/default/SDH metadata, only a language). Decide whether to auto-enable a track and
+         * which ordinal, honouring the user's subtitle mode + preferred language.
+         *
+         * Conservative on purpose: only auto-shows for ALWAYS (incl. a series-level "always show
+         * this language" override, or USE_USER_PROFILE resolving to ALWAYS). For DEFAULT/SMART/
+         * ONLY_FORCED/NONE we can't identify the right track without metadata, so we leave subs off
+         * and let the (now-populated) menu be selected manually.
+         *
+         * @param trackLanguages languages of the player text groups, in menu order (nulls allowed).
+         * @return ordinal to enable, or null to leave subtitles off.
          */
-        private fun handleSubtitleStreamChoiceResult(
-            result: List<ScoredMediaStream>,
-            audioStreamLang: String?,
-            candidates: List<MediaStream>,
+        fun chooseSynthSubtitleOrdinal(
+            trackLanguages: List<String?>,
             itemPlayback: ItemPlayback?,
-            stc: List<SeriesTrackChoice>,
+            playbackLanguageChoice: PlaybackLanguageChoice?,
             prefs: UserPreferences,
-        ): StreamChoiceResult {
-            val first = stc.first()
-            return if (result.isEmpty() && stc.size > 1) {
-                // SeriesTrackChoice did not apply to any streams, but there are more options
-                chooseSubtitleStream(
-                    audioStreamLang,
-                    candidates,
-                    itemPlayback,
-                    stc.subList(1, stc.size),
-                    prefs,
-                )
-            } else if (result.isEmpty()) {
-                // SeriesTrackChoice did not apply to any streams, so use regular selection logic
-                Timber.v("No subtitle STC applied")
-                chooseSubtitleStream(
-                    audioStreamLang,
-                    candidates,
-                    itemPlayback,
-                    emptyList(),
-                    prefs,
-                )
-            } else {
-                // Otherwise, use the best scored stream
-                Timber.v("Using subtitle STC from %s", first.parentId)
-                result.first().stream with StreamChoiceReason.from(first, result)
+        ): Int? {
+            if (trackLanguages.isEmpty()) return null
+            if (itemPlayback?.subtitleIndex == TrackIndex.DISABLED) return null
+            val seriesLang =
+                playbackLanguageChoice?.subtitleLanguage?.takeIf { it.isNotNullOrBlank() }
+            val subtitleLanguage =
+                seriesLang ?: getPreferredLanguage(MediaStreamType.SUBTITLE, prefs, userConfig)
+            val mode =
+                when {
+                    playbackLanguageChoice?.subtitlesDisabled == false && seriesLang != null ->
+                        SubtitlePlaybackMode.ALWAYS
+
+                    playbackLanguageChoice?.subtitlesDisabled == true && seriesLang == null ->
+                        SubtitlePlaybackMode.NONE
+
+                    else ->
+                        when (prefs.userPreferences?.subtitleMode) {
+                            SubtitleModePreference.USE_USER_PROFILE -> userConfig?.subtitleMode
+                            SubtitleModePreference.ALWAYS -> SubtitlePlaybackMode.ALWAYS
+                            SubtitleModePreference.NONE -> SubtitlePlaybackMode.NONE
+                            SubtitleModePreference.DEFAULT -> SubtitlePlaybackMode.DEFAULT
+                            SubtitleModePreference.SMART -> SubtitlePlaybackMode.SMART
+                            SubtitleModePreference.ONLY_FORCED -> SubtitlePlaybackMode.ONLY_FORCED
+                            null -> SubtitlePlaybackMode.DEFAULT
+                        }
+                } ?: SubtitlePlaybackMode.DEFAULT
+            if (mode != SubtitlePlaybackMode.ALWAYS) return null
+
+            fun norm(l: String?): String? =
+                l?.takeIf { it.isNotBlank() }?.let {
+                    runCatching { java.util.Locale(it).isO3Language }
+                        .getOrNull()
+                        ?.takeIf { s -> s.isNotBlank() } ?: it.lowercase()
+                }
+            val want = norm(subtitleLanguage)
+            val byPref = if (want != null) trackLanguages.indexOfFirst { norm(it) == want } else -1
+            val byEng = trackLanguages.indexOfFirst { norm(it) == "eng" }
+            return when {
+                byPref >= 0 -> byPref
+                byEng >= 0 -> byEng
+                else -> 0
             }
+        }
+
+        /** Returns true if the track is forced (via metadata flag or title patterns). */
+        private fun isForcedOrSigns(track: MediaStream): Boolean {
+            if (track.isForced) return true
+            val title = track.title ?: track.displayTitle ?: return false
+            return title.contains("forced", ignoreCase = true) ||
+                title.contains("signs", ignoreCase = true) ||
+                title.contains("songs", ignoreCase = true)
         }
 
         /** Finds a forced/signs track: subtitle pref -> audio -> unknown -> null. */
