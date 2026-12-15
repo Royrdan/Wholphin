@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.github.damontecres.wholphin.ui.data.WatchlistViewModel
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.filter.FilterValueOption
 import com.github.damontecres.wholphin.data.filter.ItemFilterBy
@@ -69,6 +70,7 @@ fun CollectionDetails(
             creationCallback = { it.create(itemId) },
         ),
     playlistViewModel: AddPlaylistViewModel = hiltViewModel(),
+    watchlistViewModel: WatchlistViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
     val state by viewModel.state.collectAsState()
@@ -105,6 +107,8 @@ fun CollectionDetails(
             onClearChosenStreams = {
                 // Not supported on this page
             },
+            onClickAddWatchlist = watchlistViewModel::add,
+            onClickRemoveWatchlist = watchlistViewModel::remove,
         )
 
     // Actions
@@ -125,6 +129,7 @@ fun CollectionDetails(
                         canDelete = viewModel.canDelete(item, preferences.appPreferences),
                         canRemoveContinueWatching = false,
                         canRemoveNextUp = false,
+                        canRemoveWatchlist = item.id in watchlistViewModel.watchlistIds.value,
                         actions = contextActionsFor(position),
                     )
             }
