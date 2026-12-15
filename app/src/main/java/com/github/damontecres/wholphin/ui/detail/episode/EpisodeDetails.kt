@@ -171,7 +171,8 @@ fun EpisodeDetails(
                 favoriteOnClick = {
                     viewModel.setFavorite(ep.id, !ep.favorite)
                 },
-                addToListOnClick = { contextActions.onClickAddPlaylist.invoke(ep.id) },
+                // My List holds shows, not single episodes: the button saves the whole show.
+                myListItemId = ep.data.seriesId,
                 downloadOnClick = { downloadTarget = DownloadTarget.Episode(ep) },
                 canDelete = canDelete,
                 onConfirmDelete = { viewModel.deleteItem(ep) },
@@ -233,7 +234,7 @@ fun EpisodeDetailsContent(
     watchOnClick: () -> Unit,
     favoriteOnClick: () -> Unit,
     moreOnClick: () -> Unit,
-    addToListOnClick: (() -> Unit)? = null,
+    myListItemId: UUID? = null,
     downloadOnClick: (() -> Unit)? = null,
     canDelete: Boolean,
     onConfirmDelete: () -> Unit,
@@ -286,7 +287,8 @@ fun EpisodeDetailsContent(
                         moreOnClick = moreOnClick,
                         watchOnClick = watchOnClick,
                         favoriteOnClick = favoriteOnClick,
-                        addToListOnClick = addToListOnClick,
+                        myListItemId = myListItemId,
+                        myListForShow = true,
                         downloadOnClick = downloadOnClick,
                         buttonOnFocusChanged = {
                             if (it.isFocused) {

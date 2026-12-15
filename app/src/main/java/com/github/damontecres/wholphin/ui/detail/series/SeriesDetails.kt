@@ -59,6 +59,7 @@ import com.github.damontecres.wholphin.ui.components.ContextMenu
 import com.github.damontecres.wholphin.ui.components.ContextMenuActions
 import com.github.damontecres.wholphin.ui.components.ContextMenuDialog
 import com.github.damontecres.wholphin.ui.components.DeleteButton
+import com.github.damontecres.wholphin.ui.components.MyListButton
 import com.github.damontecres.wholphin.ui.components.DialogItem
 import com.github.damontecres.wholphin.ui.components.DialogParams
 import com.github.damontecres.wholphin.ui.components.ErrorMessage
@@ -420,6 +421,19 @@ fun SeriesDetailsContent(
                                         }
                                     },
                         )
+                        // My List (watchlist) - the main "save for later" action. Jellyfin
+                        // playlists are in the More menu as "Add to playlist…".
+                        MyListButton(
+                            itemId = series.id,
+                            modifier =
+                                Modifier.onFocusChanged {
+                                    if (it.isFocused) {
+                                        scope.launch(ExceptionHandler()) {
+                                            bringIntoViewRequester.bringIntoView()
+                                        }
+                                    }
+                                },
+                        )
                         ExpandableFaButton(
                             title = R.string.shuffle,
                             iconStringRes = R.string.fa_shuffle,
@@ -454,19 +468,6 @@ fun SeriesDetailsContent(
                             iconStringRes = R.string.fa_heart,
                             onClick = favoriteOnClick,
                             iconColor = if (favorite) Color.Red else Color.Unspecified,
-                            modifier =
-                                Modifier.onFocusChanged {
-                                    if (it.isFocused) {
-                                        scope.launch(ExceptionHandler()) {
-                                            bringIntoViewRequester.bringIntoView()
-                                        }
-                                    }
-                                },
-                        )
-                        ExpandableFaButton(
-                            title = R.string.add_to_list,
-                            iconStringRes = R.string.fa_list_ul,
-                            onClick = { actions.onClickAddPlaylist.invoke(series.id) },
                             modifier =
                                 Modifier.onFocusChanged {
                                     if (it.isFocused) {

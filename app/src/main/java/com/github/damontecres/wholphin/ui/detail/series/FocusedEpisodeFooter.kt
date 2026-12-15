@@ -32,7 +32,7 @@ fun FocusedEpisodeFooter(
     onChooseVersion: (MediaSourceInfo) -> Unit,
     modifier: Modifier = Modifier,
     buttonOnFocusChanged: (FocusState) -> Unit = {},
-    addToListOnClick: (() -> Unit)? = null,
+    myListItemId: java.util.UUID? = null,
     downloadOnClick: (() -> Unit)? = null,
 ) {
     val dto = ep.data
@@ -52,7 +52,8 @@ fun FocusedEpisodeFooter(
             moreOnClick = moreOnClick,
             watchOnClick = watchOnClick,
             favoriteOnClick = favoriteOnClick,
-            addToListOnClick = addToListOnClick,
+            myListItemId = myListItemId,
+            myListForShow = true,
             downloadOnClick = downloadOnClick,
             buttonOnFocusChanged = buttonOnFocusChanged,
             trailers = null,

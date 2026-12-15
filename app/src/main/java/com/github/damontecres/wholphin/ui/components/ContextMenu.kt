@@ -97,8 +97,10 @@ data class ContextMenuActions(
     val onClickRemoveFromNextUp: (BaseItem) -> Unit = {},
     val onClickAddToQueue: (BaseItem) -> Unit = {},
     val onRemoveFromPlaylist: (Int, UUID) -> Unit = { _, _ -> },
-    val onClickAddWatchlist: (UUID) -> Unit = {},
-    val onClickRemoveWatchlist: (UUID) -> Unit = {},
+    // Null = this screen does not wire My List, so the menu hides the entry. (A do-nothing default
+    // here once showed a dead "Add to My List" in every detail page's More menu.)
+    val onClickAddWatchlist: ((UUID) -> Unit)? = null,
+    val onClickRemoveWatchlist: ((UUID) -> Unit)? = null,
 )
 
 data class PersonContextActions(
@@ -351,24 +353,28 @@ private fun buildContextMenuItems(
     buildList {
         // Watchlist / My List first, for quick one-press access: remove when the item is already on
         // the list, otherwise offer to add movies & series.
-        if (contextMenu.canRemoveWatchlist) {
+        // Only where the screen actually wires it (card long-press menus); the detail pages have
+        // the big My List button instead.
+        val removeWatchlist = actions.onClickRemoveWatchlist
+        val addWatchlist = actions.onClickAddWatchlist
+        if (contextMenu.canRemoveWatchlist && removeWatchlist != null) {
             add(
                 DialogItem(
                     text = R.string.remove_from_watchlist,
-                    iconStringRes = R.string.fa_tag,
+                    iconStringRes = R.string.fa_check,
                     dismissOnClick = true,
                 ) {
-                    actions.onClickRemoveWatchlist.invoke(item.id)
+                    removeWatchlist.invoke(item.id)
                 },
             )
-        } else if (item.type == BaseItemKind.MOVIE || item.type == BaseItemKind.SERIES) {
+        } else if (addWatchlist != null && (item.type == BaseItemKind.MOVIE || item.type == BaseItemKind.SERIES)) {
             add(
                 DialogItem(
                     text = R.string.add_to_watchlist,
                     iconStringRes = R.string.fa_tag,
                     dismissOnClick = true,
                 ) {
-                    actions.onClickAddWatchlist.invoke(item.id)
+                    addWatchlist.invoke(item.id)
                 },
             )
         }
@@ -522,15 +528,6 @@ private fun buildContextMenuItems(
                 },
             )
         }
-        add(
-            DialogItem(
-                text = R.string.add_to_playlist,
-                iconStringRes = R.string.fa_list_ul,
-                dismissOnClick = true,
-            ) {
-                actions.onClickAddPlaylist.invoke(item.id)
-            },
-        )
         if (contextMenu.canDelete) {
             add(
                 DialogItem(
@@ -667,6 +664,17 @@ private fun buildContextMenuItems(
                 ),
             )
         }
+        // Jellyfin playlists - kept, but low down and clearly named so it is not mistaken for
+        // My List (the watchlist).
+        add(
+            DialogItem(
+                text = R.string.add_to_playlist_menu,
+                iconStringRes = R.string.fa_list_ul,
+                dismissOnClick = true,
+            ) {
+                actions.onClickAddPlaylist.invoke(item.id)
+            },
+        )
         if (item.data.mediaSources?.isNotEmpty() == true) {
             add(
                 DialogItem(
