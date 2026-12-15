@@ -1445,9 +1445,9 @@ class HomeSettingsService
                     val title = ResStringProvider(R.string.watchlist_title)
                     val items =
                         watchlistService
-                            // Hide-but-keep: things watched since being added drop out of view
-                            // but stay on the list (see WatchlistService.visibleItems)
-                            .visibleItems(userDto.id, HomeItemFields)
+                            .items(userDto.id, HomeItemFields)
+                            // Hide-but-keep: watched items drop out of view but stay on the list
+                            .filter { it.userData?.played != true }
                             .map { BaseItem(it, row.viewOptions.useSeries) }
                     Success(
                         title,

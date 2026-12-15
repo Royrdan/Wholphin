@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.github.damontecres.wholphin.ui.data.WatchlistViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.damontecres.wholphin.R
@@ -381,6 +382,7 @@ fun RecommendedContent(
     viewModel: RecommendedViewModel,
     modifier: Modifier = Modifier,
     playlistViewModel: AddPlaylistViewModel = hiltViewModel(),
+    watchlistViewModel: WatchlistViewModel = hiltViewModel(),
     onFocusPosition: ((RowColumn) -> Unit)? = null,
 ) {
     var showContextMenu by remember { mutableStateOf<ContextMenu?>(null) }
@@ -432,6 +434,8 @@ fun RecommendedContent(
                         onClearChosenStreams = {
                             // Not supported on this page
                         },
+                        onClickAddWatchlist = watchlistViewModel::add,
+                        onClickRemoveWatchlist = watchlistViewModel::remove,
                     )
                 }
 
@@ -452,6 +456,7 @@ fun RecommendedContent(
                             canDelete = viewModel.canDelete(item, preferences.appPreferences),
                             canRemoveContinueWatching = false,
                             canRemoveNextUp = false,
+                            canRemoveWatchlist = item.id in watchlistViewModel.watchlistIds.value,
                             actions = contextActions,
                         )
                 },
