@@ -303,6 +303,47 @@ class TestFavoritesViewModel {
         }
 
     @Test
+    fun `Test refreshAllTypes updates the existing list in place`() =
+        runTest {
+            val movie1 = movie()
+            val movie2 = movie()
+            coEvery { itemsApi.getItems(any<GetItemsRequest>()) } returns successQueryResult(listOf(movie1, movie2))
+
+            val viewModel = createViewModel()
+            viewModel.fetchType(
+                type = BaseItemKind.MOVIE,
+                sortAndDirection = SortAndDirection.DEFAULT,
+                filter = GetItemsFilter(),
+                viewOptions = ViewOptions(),
+            )
+            val before = viewModel.state.value.favorites[BaseItemKind.MOVIE]!!
+            val pagerBefore = (before.items as DataLoadingState.Success).data
+            assertEquals(2, pagerBefore.size)
+
+            // One movie un-favourited: same state + same pager object, list now shorter
+            coEvery { itemsApi.getItems(any<GetItemsRequest>()) } returns successQueryResult(listOf(movie2))
+            viewModel.refreshAllTypes()
+            val after = viewModel.state.value.favorites[BaseItemKind.MOVIE]!!
+            assertTrue(before === after)
+            assertTrue(pagerBefore === (after.items as DataLoadingState.Success).data)
+            assertEquals(1, pagerBefore.size)
+            assertEquals(BaseItem(movie2), pagerBefore[0])
+            assertTrue(BaseItemKind.MOVIE in viewModel.state.value.tabs)
+
+            // Re-favourited: added back in place
+            coEvery { itemsApi.getItems(any<GetItemsRequest>()) } returns successQueryResult(listOf(movie1, movie2))
+            viewModel.refreshAllTypes()
+            assertEquals(2, pagerBefore.size)
+            assertTrue(pagerBefore === (viewModel.state.value.favorites[BaseItemKind.MOVIE]!!.items as DataLoadingState.Success).data)
+
+            // Last one removed: tab goes away
+            coEvery { itemsApi.getItems(any<GetItemsRequest>()) } returns successQueryResult(emptyList())
+            viewModel.refreshAllTypes()
+            assertEquals(0, pagerBefore.size)
+            assertFalse(BaseItemKind.MOVIE in viewModel.state.value.tabs)
+        }
+
+    @Test
     fun `Test fetchType with error`() =
         runTest {
             val ex = Exception()

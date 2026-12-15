@@ -431,14 +431,41 @@ class FavoritesViewModel
         private fun collectionStateFor(type: BaseItemKind): CollectionFolderState? = state.value.favorites[type]
 
         /**
-         * Re-query every favourites tab, keeping each tab's sort/filter/view options.
+         * Re-query every favourites tab in place, keeping each tab's sort/filter/view options
+         * and the grid's scroll position / focus.
          * Called when a favourite changes anywhere in the app, so returning to this page
          * (which stays alive on the back stack) doesn't show removed items.
          */
-        private suspend fun refreshAllTypes() {
+        @VisibleForTesting
+        internal suspend fun refreshAllTypes() {
             val current = state.value.favorites.toMap()
             current.forEach { (type, cs) ->
-                fetchType(type, cs.sortAndDirection, cs.filter, cs.viewOptions)
+                val pager = (cs.items as? DataLoadingState.Success)?.data as? ApiRequestPager<*>
+                if (pager != null) {
+                    // Refresh the existing list in place (same pager object, no Loading state) so the
+                    // grid is not recreated and keeps its scroll position and focused card.
+                    try {
+                        pager.refresh()
+                        _state.update {
+                            it.copy(
+                                tabs =
+                                    it.createMap {
+                                        if (pager.isNotEmpty()) {
+                                            put(type, TabDetails(formatTypeName(type)))
+                                        } else {
+                                            remove(type)
+                                        }
+                                    },
+                            )
+                        }
+                    } catch (ex: CancellationException) {
+                        throw ex
+                    } catch (ex: Exception) {
+                        Timber.e(ex, "Error refreshing favorites for %s", type)
+                    }
+                } else {
+                    fetchType(type, cs.sortAndDirection, cs.filter, cs.viewOptions)
+                }
             }
             _state.update {
                 when {

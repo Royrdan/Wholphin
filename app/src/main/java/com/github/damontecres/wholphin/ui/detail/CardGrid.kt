@@ -135,6 +135,16 @@ fun <T : CardGridItem> CardGrid(
     val zeroFocus = remember { FocusRequester() }
     var previouslyFocusedIndex by rememberSaveable { mutableIntStateOf(0) }
 
+    // If the list shrinks under the focused card (e.g. the last card was un-favourited), move focus
+    // to the new last card instead of losing it. Focus is only pulled back if the grid had it.
+    var gridHasFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(pager.size) {
+        if (pager.isNotEmpty() && focusedIndex >= pager.size) {
+            focusedIndex = pager.size - 1
+            if (gridHasFocus) firstFocus.tryRequestFocus()
+        }
+    }
+
     var alphabetFocus by remember { mutableStateOf(false) }
     val focusOn =
         remember {
@@ -325,7 +335,10 @@ fun <T : CardGridItem> CardGrid(
                         modifier =
                             Modifier
                                 .fillMaxSize()
-                                .focusGroup()
+                                .onFocusChanged {
+                                    // Losing focus because the focused card was removed still counts as having it
+                                    gridHasFocus = it.hasFocus || currentFocusedIndex >= pager.size
+                                }.focusGroup()
                                 .focusRestorer(firstFocus)
                                 .focusProperties {
                                     onEnter = {
@@ -345,9 +358,11 @@ fun <T : CardGridItem> CardGrid(
                         items(pager.size) { index ->
                             val item = pager[index]
                             val details =
-                                remember(index, item, cardWidthPx, columns) {
+                                remember(index, item, cardWidthPx, columns, pager.size) {
                                     val mod =
-                                        if ((index == currentFocusedIndex) or (currentFocusedIndex < 0 && index == 0)) {
+                                        if ((index == currentFocusedIndex) or (currentFocusedIndex < 0 && index == 0) or
+                                            (currentFocusedIndex >= pager.size && index == pager.size - 1)
+                                        ) {
                                             if (DEBUG) Timber.d("Adding firstFocus to focusedIndex $index")
                                             Modifier
                                                 .focusRequester(firstFocus)
