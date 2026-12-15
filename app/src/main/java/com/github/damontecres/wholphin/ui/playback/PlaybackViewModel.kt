@@ -640,7 +640,7 @@ class PlaybackViewModel
                             "  src-sub idx=${it.index} lang=${it.language} codec=${it.codec} delivery=${it.deliveryMethod} external=${it.isExternal}",
                         )
                     }
-                val audioStream =
+                val audioResult =
                     mediaSource?.let {
                         streamChoiceService
                             .chooseAudioStream(
@@ -1171,9 +1171,6 @@ class PlaybackViewModel
                 _state.update { it.copy(loading = LoadingState.Loading, statusMessage = "Finding source…") }
                 loadStatusTicker = startResolveStatusTicker(itemId)
 
-                val maxBitrate =
-                    preferences.appPreferences.playbackPreferences.maxBitrate
-                        .takeIf { it > 0 } ?: AppPreference.DEFAULT_BITRATE
                 val playbackInfoDto =
                     PlaybackInfoDto(
                         startTimeTicks = null,
@@ -2164,7 +2161,7 @@ class PlaybackViewModel
                     streamChoiceService.chooseSynthSubtitleOrdinal(
                         trackLanguages = trackLangs,
                         itemPlayback = state.value.currentItemPlayback,
-                        playbackLanguageChoice = null,
+                        stc = emptyList(),
                         prefs = preferences,
                     )
                 // Keep logging the inputs: this is how the dead guard below was found (the

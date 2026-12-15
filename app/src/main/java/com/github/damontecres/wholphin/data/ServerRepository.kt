@@ -129,8 +129,9 @@ class ServerRepository
          * Try to restore the most recent session
          *
          * Does not check if auto sign-in is enabled, but does check if the user profile is protected
+         * unless [allowProtected] (the "Stay unlocked for" grace period) is set
          */
-        suspend fun restoreLastSession(): RestoredSession {
+        suspend fun restoreLastSession(allowProtected: Boolean = false): RestoredSession {
             val recentServer = mostRecentServerProvider.get()
             Timber.d("restoreLastSession: recentServer=%s", recentServer)
             val result =
@@ -149,9 +150,9 @@ class ServerRepository
                     }
 
                     is MostRecentServer.ServerAndUser -> {
-                        val currentUser = tryChangeUser(recentServer.serverId, recentServer.userId)
+                        val currentUser = tryChangeUser(recentServer.serverId, recentServer.userId, allowProtected)
                         if (currentUser != null) {
-                            if (currentUser.user.isProtected) {
+                            if (currentUser.user.isProtected && !allowProtected) {
                                 RestoredSession.ServerOnly(currentUser.server)
                             } else {
                                 RestoredSession.Success(currentUser)
@@ -186,36 +187,6 @@ class ServerRepository
         }
 
         /**
-         * Try to change to the given server & user. If the user's profile is protected, returns null
-         *
-         * @return the server/user or null if the session could not be restored
-         */
-        suspend fun tryChangeUser(
-            serverId: UUID?,
-            userId: UUID?,
-        ): CurrentUser? =
-            withContext(ioDispatcher) {
-                return@withContext if (serverId == null || userId == null) {
-                    _current.value = null
-                    null
-                } else {
-                    val serverAndUsers = serverDao.getServer(serverId)
-                    if (serverAndUsers != null) {
-                        val user = serverAndUsers.users.firstOrNull { it.id == userId }
-                        if (user != null && !user.isProtected) {
-                            changeUser(serverAndUsers.server, user)
-                        } else {
-                            null
-                        }
-                    } else {
-                        null
-                    }
-                }
-            }
-            return null
-        }
-
-        /**
          * Restore the saved server + user WITHOUT talking to the server (phone offline). The API
          * client gets the saved URL/token so a later sync works as soon as the network is back; the
          * user DTO stays null. Only used to open the Downloads library when the server is unreachable.
@@ -234,14 +205,44 @@ class ServerRepository
             return currentUser
         }
 
-        suspend fun fetchLastUsedServer(serverId: UUID?): JellyfinServer? =
-            withContext(ioDispatcher) {
-                serverId?.let { serverDao.getServer(serverId)?.server }
+        /**
+         * Offline variant of [restoreLastSession] using the most recent server + user, see
+         * [restoreSessionOffline].
+         */
+        suspend fun restoreLastSessionOffline(): CurrentUser? =
+            when (val recent = mostRecentServerProvider.get()) {
+                is MostRecentServer.ServerAndUser -> restoreSessionOffline(recent.serverId, recent.userId)
+                else -> null
             }
 
-        fun closeSession() {
-            _current.value = null
-        }
+        /**
+         * Try to change to the given server & user. If the user's profile is protected, returns null
+         *
+         * @return the server/user or null if the session could not be restored
+         */
+        suspend fun tryChangeUser(
+            serverId: UUID?,
+            userId: UUID?,
+            allowProtected: Boolean = false,
+        ): CurrentUser? =
+            withContext(ioDispatcher) {
+                return@withContext if (serverId == null || userId == null) {
+                    _current.value = null
+                    null
+                } else {
+                    val serverAndUsers = serverDao.getServer(serverId)
+                    if (serverAndUsers != null) {
+                        val user = serverAndUsers.users.firstOrNull { it.id == userId }
+                        if (user != null && (allowProtected || !user.isProtected)) {
+                            changeUser(serverAndUsers.server, user)
+                        } else {
+                            null
+                        }
+                    } else {
+                        null
+                    }
+                }
+            }
 
         /**
          * Given a successful [AuthenticationResult], switch to the user that just authenticated

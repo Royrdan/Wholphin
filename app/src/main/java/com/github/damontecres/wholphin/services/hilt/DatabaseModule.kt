@@ -92,6 +92,10 @@ object DatabaseModule {
 
     @Provides
     @Singleton
+    fun seriesTrackChoiceTabDao(db: AppDatabase): SeriesTrackChoiceDao = db.seriesTrackChoiceDao()
+
+    @Provides
+    @Singleton
     fun userPreferencesDataStore(
         @ApplicationContext context: Context,
         userPreferencesSerializer: AppPreferencesSerializer,

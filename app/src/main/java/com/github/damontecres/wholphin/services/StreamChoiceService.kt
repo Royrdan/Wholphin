@@ -52,7 +52,7 @@ class StreamChoiceService
         // these when a choice exists.
         private val undecodableAudioCodecs = setOf("dts", "dca", "truehd", "mlp")
 
-        suspend fun updateAudio(
+        suspend fun saveSeriesTrackChoice(
             dto: BaseItemDto,
             type: MediaStreamType,
             stream: RelativeMediaStream?,
@@ -163,44 +163,47 @@ class StreamChoiceService
             prefs: UserPreferences,
         ): StreamChoiceResult =
             if (itemPlayback?.audioIndexEnabled == true) {
-                candidates.firstOrNull { it.index == itemPlayback.audioIndex }
-            } else {
-                val seriesLang =
-                    playbackLanguageChoice?.audioLanguage?.takeIf { it.isNotNullOrBlank() }
-                // If the user has chosen a different language for the series, prefer that
-                val audioLanguage =
-                    seriesLang ?: getPreferredLanguage(MediaStreamType.AUDIO, prefs, userConfig)
-                // Rank: preferred language first, then a player-decodable codec (avoid DTS/TrueHD),
-                // then the default-disposition track, then most channels.
-                if (audioLanguage.isNotNullOrBlank()) {
-                    candidates
-                        .sortedWith(
-                            compareByDescending<MediaStream> { it.language == audioLanguage }
-                                .thenBy { it.codec?.lowercase() in undecodableAudioCodecs }
-                                .thenByDescending { it.isDefault }
-                                .thenByDescending { it.channels },
-                        ).firstOrNull()
+                candidates.firstOrNull { it.index == itemPlayback.audioIndex } with
+                    StreamChoiceReason.Item(
+                        itemPlayback,
+                    )
+            } else if (stc.isNotEmpty()) {
+                val first = stc.first()
+                val result = scoreStreams(candidates, first)
+                if (result == null) {
+                    null with StreamChoiceReason.from(first)
+                } else if (result.isEmpty() && stc.size > 1) {
+                    // SeriesTrackChoice did not apply to any streams, but there are more options
+                    chooseAudioStream(candidates, itemPlayback, stc.subList(1, stc.size), prefs)
+                } else if (result.isEmpty()) {
+                    // SeriesTrackChoice did not apply to any streams, so use regular selection logic
+                    Timber.v("No audio STC applied")
+                    chooseAudioStream(candidates, itemPlayback, emptyList(), prefs)
                 } else {
-                    candidates
-                        .sortedWith(
-                            compareBy<MediaStream> { it.codec?.lowercase() in undecodableAudioCodecs }
-                                .thenByDescending { it.isDefault }
-                                .thenByDescending { it.channels },
-                        ).firstOrNull()
+                    // Otherwise, use the best scored stream
+                    Timber.v("Using audio STC from %s", first.parentId)
+                    result.first().stream with StreamChoiceReason.from(first, result)
                 }
             } else {
                 val audioLanguage = getPreferredLanguage(MediaStreamType.AUDIO, prefs, userConfig)
+                // Rank: preferred language first, then a player-decodable codec (avoid DTS/TrueHD),
+                // then the default-disposition track, then most channels.
                 val stream =
                     if (audioLanguage.isNotNullOrBlank()) {
-                        val sorted =
-                            candidates.sortedWith(compareBy<MediaStream> { it.language }.thenByDescending { it.channels })
-                        sorted.firstOrNull { it.language == audioLanguage && it.isDefault }
-                            ?: sorted.firstOrNull { it.language == audioLanguage }
-                            ?: sorted.firstOrNull { it.isDefault }
-                            ?: sorted.firstOrNull()
+                        candidates
+                            .sortedWith(
+                                compareByDescending<MediaStream> { it.language == audioLanguage }
+                                    .thenBy { it.codec?.lowercase() in undecodableAudioCodecs }
+                                    .thenByDescending { it.isDefault }
+                                    .thenByDescending { it.channels },
+                            ).firstOrNull()
                     } else {
-                        candidates.firstOrNull { it.isDefault }
-                            ?: candidates.firstOrNull()
+                        candidates
+                            .sortedWith(
+                                compareBy<MediaStream> { it.codec?.lowercase() in undecodableAudioCodecs }
+                                    .thenByDescending { it.isDefault }
+                                    .thenByDescending { it.channels },
+                            ).firstOrNull()
                     }
                 stream with StreamChoiceReason.UserPreferences
             }
@@ -436,21 +439,26 @@ class StreamChoiceService
         fun chooseSynthSubtitleOrdinal(
             trackLanguages: List<String?>,
             itemPlayback: ItemPlayback?,
-            playbackLanguageChoice: PlaybackLanguageChoice?,
+            stc: List<SeriesTrackChoice>,
             prefs: UserPreferences,
         ): Int? {
             if (trackLanguages.isEmpty()) return null
             if (itemPlayback?.subtitleIndex == TrackIndex.DISABLED) return null
+            // The series/season-level subtitle choice, if the user made one
+            val seriesChoice = stc.firstOrNull()
             val seriesLang =
-                playbackLanguageChoice?.subtitleLanguage?.takeIf { it.isNotNullOrBlank() }
+                seriesChoice
+                    ?.takeIf { it.activation == ActivationFlag.ACTIVATED }
+                    ?.language
+                    ?.takeIf { it.isNotNullOrBlank() }
             val subtitleLanguage =
                 seriesLang ?: getPreferredLanguage(MediaStreamType.SUBTITLE, prefs, userConfig)
             val mode =
                 when {
-                    playbackLanguageChoice?.subtitlesDisabled == false && seriesLang != null ->
+                    seriesLang != null ->
                         SubtitlePlaybackMode.ALWAYS
 
-                    playbackLanguageChoice?.subtitlesDisabled == true && seriesLang == null ->
+                    seriesChoice?.activation == ActivationFlag.DISABLED ->
                         SubtitlePlaybackMode.NONE
 
                     else ->
@@ -482,13 +490,42 @@ class StreamChoiceService
             }
         }
 
-        /** Returns true if the track is forced (via metadata flag or title patterns). */
-        private fun isForcedOrSigns(track: MediaStream): Boolean {
-            if (track.isForced) return true
-            val title = track.title ?: track.displayTitle ?: return false
-            return title.contains("forced", ignoreCase = true) ||
-                title.contains("signs", ignoreCase = true) ||
-                title.contains("songs", ignoreCase = true)
+        /**
+         * Recursively calls [chooseSubtitleStream] based on [result] and [stc]
+         */
+        private fun handleSubtitleStreamChoiceResult(
+            result: List<ScoredMediaStream>,
+            audioStreamLang: String?,
+            candidates: List<MediaStream>,
+            itemPlayback: ItemPlayback?,
+            stc: List<SeriesTrackChoice>,
+            prefs: UserPreferences,
+        ): StreamChoiceResult {
+            val first = stc.first()
+            return if (result.isEmpty() && stc.size > 1) {
+                // SeriesTrackChoice did not apply to any streams, but there are more options
+                chooseSubtitleStream(
+                    audioStreamLang,
+                    candidates,
+                    itemPlayback,
+                    stc.subList(1, stc.size),
+                    prefs,
+                )
+            } else if (result.isEmpty()) {
+                // SeriesTrackChoice did not apply to any streams, so use regular selection logic
+                Timber.v("No subtitle STC applied")
+                chooseSubtitleStream(
+                    audioStreamLang,
+                    candidates,
+                    itemPlayback,
+                    emptyList(),
+                    prefs,
+                )
+            } else {
+                // Otherwise, use the best scored stream
+                Timber.v("Using subtitle STC from %s", first.parentId)
+                result.first().stream with StreamChoiceReason.from(first, result)
+            }
         }
 
         /** Finds a forced/signs track: subtitle pref -> audio -> unknown -> null. */

@@ -20,6 +20,7 @@ import com.github.damontecres.wholphin.data.model.RememberedTab
 import com.github.damontecres.wholphin.data.model.SeerrServer
 import com.github.damontecres.wholphin.data.model.SeerrUser
 import com.github.damontecres.wholphin.data.model.WatchlistItem
+import com.github.damontecres.wholphin.data.model.SeriesTrackChoice
 import com.github.damontecres.wholphin.ui.components.ViewOptions
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.descriptors.PrimitiveKind
@@ -57,8 +58,11 @@ import com.github.damontecres.wholphin.data.download.PendingPlaystate
         DownloadedItem::class,
         PendingPlaystate::class,
         DownloadedSeries::class,
+        SeriesTrackChoice::class,
     ],
-    version = 38,
+    // 42 = upstream v1.1.2 schema (41) + our custom tables (36-38: My List, downloads).
+    // Upstream jumped 35 -> 40 -> 41; ours went 35 -> 36 -> 37 -> 38. 42 merges both lines.
+    version = 42,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(3, 4),
@@ -80,6 +84,12 @@ import com.github.damontecres.wholphin.data.download.PendingPlaystate
         AutoMigration(35, 36),
         AutoMigration(36, 37),
         AutoMigration(37, 38),
+        AutoMigration(35, 40),
+        AutoMigration(40, 41),
+        // Custom build installs are at 38 (our tables); upstream-only installs would be at 41.
+        // Both are purely additive steps (new tables / new columns), so no data is lost.
+        AutoMigration(38, 42),
+        AutoMigration(41, 42),
     ],
 )
 @TypeConverters(Converters::class)
@@ -103,6 +113,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun watchlistDao(): WatchlistDao
 
     abstract fun downloadDao(): DownloadDao
+
+    abstract fun seriesTrackChoiceDao(): SeriesTrackChoiceDao
 }
 
 class Converters {

@@ -251,7 +251,7 @@ class HomeViewModel
                 rowSemaphore.withPermit {
                     val result =
                         try {
-                            homeSettingsService.fetchDataForRow(
+                            homeDataService.fetchDataForRow(
                                 row = row.config,
                                 scope = viewModelScope,
                                 prefs = ctx.prefs,
@@ -392,7 +392,7 @@ class HomeViewModel
                 if (row.config !is HomeRowConfig.Watchlist || index !in requestedRows) return@forEachIndexed
                 val result =
                     try {
-                        homeSettingsService.fetchDataForRow(
+                        homeDataService.fetchDataForRow(
                             row = row.config,
                             scope = viewModelScope,
                             prefs = ctx.prefs,

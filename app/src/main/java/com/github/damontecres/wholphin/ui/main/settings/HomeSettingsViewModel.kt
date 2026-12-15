@@ -819,6 +819,10 @@ class HomeSettingsViewModel
                                 is HomeRowConfig.Watchlist -> {
                                     it.config.updateViewOptions(preset.movieLibrary)
                                 }
+
+                                is HomeRowConfig.CustomEndpoint -> {
+                                    it.config
+                                }
                             }
                         it.copy(config = newConfig)
                     }

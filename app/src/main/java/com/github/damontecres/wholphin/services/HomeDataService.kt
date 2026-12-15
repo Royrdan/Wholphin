@@ -62,6 +62,7 @@ import org.jellyfin.sdk.model.api.request.GetPersonsRequest
 import org.jellyfin.sdk.model.api.request.GetRecordingsRequest
 import org.jellyfin.sdk.model.api.request.GetStudiosRequest
 import timber.log.Timber
+import com.github.damontecres.wholphin.util.UnplayedFilter
 import java.time.LocalDateTime
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -77,6 +78,10 @@ class HomeDataService
         private val latestNextUpService: LatestNextUpService,
         private val imageUrlService: ImageUrlService,
         private val suggestionService: SuggestionService,
+        private val watchlistService: WatchlistService,
+        // Custom: the New-episodes hand-off reads the current layout, and inline suggestions reuse
+        // the taste ranking from the default-layout builder.
+        private val homeSettingsService: HomeSettingsService,
     ) {
         /**
          * Fetch the data from the server for a given [HomeRowConfig]
@@ -91,7 +96,9 @@ class HomeDataService
             isRefresh: Boolean,
             usePaging: Boolean = false,
         ): HomeRowLoadingState =
-            when (row) {
+            filterUnreleased(
+                prefs,
+                when (row) {
                 is HomeRowConfig.ContinueWatching -> {
                     val resume =
                         latestNextUpService.getResume(
@@ -138,15 +145,35 @@ class HomeDataService
                             true,
                             row.viewOptions.useSeries,
                         )
-                    val nextUp =
+                    // When the layout also carries a "New episodes" row, that row owns every show
+                    // whose next episode aired recently - without this hand-off the same show sits
+                    // in both rows, which is the duplicate users actually see. Work the hand-off out
+                    // from the same wide list that row uses, via the same function, so the two agree
+                    // exactly rather than approximately.
+                    val newEpisodesRowPresent =
+                        homeSettingsService.currentSettings.value.rows.any { it.config is HomeRowConfig.NewEpisodes }
+                    val nextUpFetched =
                         latestNextUpService.getNextUp(
                             userDto.id,
-                            limit,
+                            if (newEpisodesRowPresent) newEpisodesFetchLimit(limit) else limit,
                             prefs.enableRewatchingNextUp,
                             false,
                             prefs.maxDaysNextUp,
                             row.viewOptions.useSeries,
                         )
+                    val nextUp =
+                        if (newEpisodesRowPresent) {
+                            val ownedByNewEpisodes =
+                                newEpisodesSelection(nextUpFetched, limit)
+                                    .mapNotNull { it.data.seriesId }
+                                    .toSet()
+                            nextUpFetched
+                                .filterNot { item ->
+                                    item.data.seriesId?.let { it in ownedByNewEpisodes } == true
+                                }.take(limit)
+                        } else {
+                            nextUpFetched
+                        }
                     val combined = latestNextUpService.buildCombined(resume, nextUp)
 
                     Success(
@@ -419,13 +446,23 @@ class HomeDataService
                 }
 
                 is HomeRowConfig.GetItems -> {
-                    val request =
+                    val rowRequest =
                         row.filter.asGetItemsRequest().copy(
                             userId = userDto.id,
                             limit = limit,
                             fields = HomeItemFieldsBoxSets,
-                        )
+                        ).let {
+                            // Skip the expensive server-side total count when only the first page is shown
+                            if (usePaging) it else it.copy(enableTotalRecordCount = false)
+                        }
+                    // Saved layouts still carry isPlayed=false inside their stored request, so this
+                    // has to happen here at fetch time - fixing it where rows are *created* would
+                    // only ever help a freshly generated layout.
+                    val filterHere = UnplayedFilter.appliesTo(rowRequest)
+                    val request = if (filterHere) UnplayedFilter.rewrite(rowRequest) else rowRequest
                     if (usePaging) {
+                        // The "view more" grid pages through the server's own results, so it cannot
+                        // drop watched items here; it shows everything matching the row.
                         ApiRequestPager(
                             api,
                             request,
@@ -437,7 +474,13 @@ class HomeDataService
                         GetItemsRequestHandler
                             .execute(api, request)
                             .content.items
-                            .map { BaseItem(it, row.viewOptions.useSeries) }
+                            .let { items ->
+                                if (filterHere) {
+                                    UnplayedFilter.apply(items, rowRequest.limit)
+                                } else {
+                                    items
+                                }
+                            }.map { BaseItem(it, row.viewOptions.useSeries) }
                     }.let {
                         Success(
                             StringStringProvider(row.name),
@@ -647,42 +690,97 @@ class HomeDataService
                     val title = ResArgStringProvider(R.string.suggestions_for, library.name ?: "")
                     val itemKind = SuggestionsWorker.getTypeForCollection(library.collectionType)
                     if (itemKind != null) {
-                        val suggestions =
-                            suggestionService
-                                .getSuggestionsFlow(row.parentId, itemKind)
-                                .firstOrNull()
-                        when (suggestions) {
-                            SuggestionsResource.Empty -> {
-                                Success(
-                                    title,
-                                    listOf(),
-                                    row.viewOptions,
-                                    rowType = row,
-                                )
+                        // Compute recommendations inline from the user's most-watched genres rather
+                        // than the background SuggestionsWorker. The worker is async + cached and on a
+                        // cold cache left the row stuck on "Loading" (and, by holding a load slot,
+                        // starved the other rows and the settings editor's preview). This is a single
+                        // fast query: a random mix of unplayed titles across the genres they watch most.
+                        val topGenres =
+                            homeSettingsService.rankedGenres(userDto.id, row.parentId, itemKind, 5).map { it.first }
+                        val items =
+                            if (topGenres.isEmpty()) {
+                                emptyList()
+                            } else {
+                                val suggestionRequest =
+                                    GetItemsRequest(
+                                        parentId = row.parentId,
+                                        userId = userDto.id,
+                                        includeItemTypes = listOf(itemKind),
+                                        genreIds = topGenres,
+                                        isPlayed = false,
+                                        recursive = true,
+                                        sortBy = listOf(ItemSortBy.RANDOM),
+                                        limit = limit,
+                                        enableTotalRecordCount = false,
+                                    )
+                                // Random + unwatched on a series is the worst case of all: 9s with
+                                // genres, 19s without. See [UnplayedFilter].
+                                val filterHere = UnplayedFilter.appliesTo(suggestionRequest)
+                                GetItemsRequestHandler
+                                    .execute(
+                                        api,
+                                        if (filterHere) {
+                                            UnplayedFilter.rewrite(suggestionRequest)
+                                        } else {
+                                            suggestionRequest
+                                        },
+                                    ).content.items
+                                    .let { if (filterHere) UnplayedFilter.apply(it, limit) else it }
+                                    .map { BaseItem(it, row.viewOptions.useSeries) }
                             }
-
-                            is SuggestionsResource.Success -> {
-                                Success(
-                                    title,
-                                    suggestions.items,
-                                    row.viewOptions,
-                                    rowType = row,
-                                    showViewMore = suggestions.items.size >= limit,
-                                )
-                            }
-
-                            SuggestionsResource.Loading,
-                            null,
-                            -> {
-                                HomeRowLoadingState.Loading(title)
-                            }
-                        }
+                        Success(
+                            title,
+                            items,
+                            row.viewOptions,
+                            rowType = row,
+                            showViewMore = items.size >= limit,
+                        )
                     } else {
                         HomeRowLoadingState.Error(
                             title = title,
                             message = "Unsupported type ${library.collectionType}",
                         )
                     }
+                }
+
+                is HomeRowConfig.NewEpisodes -> {
+                    val title = ResStringProvider(R.string.new_episodes)
+                    val items =
+                        newEpisodesSelection(
+                            latestNextUpService.getNextUp(
+                                userDto.id,
+                                newEpisodesFetchLimit(limit),
+                                prefs.enableRewatchingNextUp,
+                                false,
+                                prefs.maxDaysNextUp,
+                                row.viewOptions.useSeries,
+                            ),
+                            limit,
+                        )
+                    Success(
+                        title,
+                        items,
+                        row.viewOptions,
+                        rowType = row,
+                        showViewMore = items.size >= limit,
+                    )
+                }
+
+                is HomeRowConfig.Watchlist -> {
+                    val title = ResStringProvider(R.string.watchlist_title)
+                    val items =
+                        watchlistService
+                            .items(userDto.id, HomeItemFields)
+                            // Hide-but-keep: watched items drop out of view but stay on the list
+                            .filter { it.userData?.played != true }
+                            .map { BaseItem(it, row.viewOptions.useSeries) }
+                    Success(
+                        title,
+                        items,
+                        row.viewOptions,
+                        rowType = row,
+                        showViewMore = items.size >= limit,
+                    )
                 }
 
                 is HomeRowConfig.CustomEndpoint -> {
@@ -697,6 +795,58 @@ class HomeDataService
                         HomeRowLoadingState.Error(title, exception = ex)
                     }
                 }
+                },
+            )
+
+        /**
+         * The episodes the "New episodes" row shows, worked out from a wide next-up list.
+         *
+         * "Next up" for the shows you actually follow is the right source, but it has to be trimmed
+         * to episodes that genuinely aired recently (within ~6 months) or old episodes of
+         * long-running shows (e.g. restarting South Park at season 10) turn up as "new". The filter
+         * is on the EPISODE's air date, not the series', so a real new episode of an old show still
+         * counts.
+         *
+         * Lives on its own because the combined continue-watching row calls it too, to find out
+         * which shows this row is taking. One function, so the two rows cannot drift apart and
+         * start showing the same show again.
+         */
+        private fun newEpisodesSelection(
+            nextUp: List<BaseItem>,
+            limit: Int,
+        ): List<BaseItem> {
+            val cutoff = LocalDateTime.now().minusMonths(6)
+            return nextUp
+                .filter { item -> item.data.premiereDate?.let { it >= cutoff } ?: false }
+                .distinctBy { it.data.seriesId }
+                .take(limit)
+        }
+
+        /**
+         * How much next up [newEpisodesSelection] needs fetched to fill a row of [limit], given the
+         * air-date filter throws most of it away.
+         */
+        private fun newEpisodesFetchLimit(limit: Int) = maxOf(limit * 6, 60)
+
+        /**
+         * Client-side safety net: unless the user has opted in to seeing unreleased content, drop
+         * items whose premiere/air date is still in the future from any row. Backs up the
+         * server-side (Jellyfin) fix so not-yet-released titles never leak into the home view.
+         */
+        private fun filterUnreleased(
+            prefs: HomePagePreferences,
+            state: HomeRowLoadingState,
+        ): HomeRowLoadingState =
+            if (prefs.showUnreleased || state !is Success) {
+                state
+            } else {
+                val now = LocalDateTime.now()
+                state.copy(
+                    items =
+                        state.items.filterNot { item ->
+                            item?.data?.premiereDate?.let { it > now } ?: false
+                        },
+                )
             }
 
         private suspend fun fetchCustomEndpointItems(row: HomeRowConfig.CustomEndpoint): List<BaseItemDto> {

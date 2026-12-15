@@ -113,7 +113,7 @@ class PlaystateSyncWorker
             val userId = pending.firstOrNull()?.userId
             val restored =
                 runCatching {
-                    serverRepository.restoreSession(serverId?.toUUIDOrNull(), userId?.toUUIDOrNull())
+                    serverRepository.tryChangeUser(serverId?.toUUIDOrNull(), userId?.toUUIDOrNull())
                 }.onFailure { Timber.w(it, "PlaystateSync: restoreSession failed") }.getOrNull()
             return restored != null && !api.accessToken.isNullOrBlank()
         }

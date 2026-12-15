@@ -318,7 +318,11 @@ class PlayExternalViewModel
                     }
                 }
             val mediaSource = streamChoiceService.chooseSource(item.data, playbackConfig)
-            val plc = streamChoiceService.getPlaybackLanguageChoice(item.data)
+            val subtitleStc =
+                streamChoiceService.getSeriesTrackChoices(
+                    item.data,
+                    SeriesTrackChoiceType.SUBTITLE,
+                )
             if (mediaSource == null) {
                 Timber.w("Media source is null for %s", itemId)
                 cancelPrewarm()
@@ -337,13 +341,14 @@ class PlayExternalViewModel
             val subtitleIndex =
                 streamChoiceService
                     .chooseSubtitleStream(
+                        item = item.data,
                         source = mediaSource,
                         audioStream = null,
-                        seriesId = item.data.seriesId,
                         itemPlayback = playbackConfig,
-                        plc = plc,
+                        stc = subtitleStc,
                         prefs = prefs,
-                    )?.index
+                    )?.stream
+                    ?.index
             val externalSubtitles =
                 mediaSource.mediaStreams
                     ?.filter { it.isExternal }
@@ -453,6 +458,8 @@ class PlayExternalViewModel
                     }
 
                     // VLC
+                    // A zero position alone does not override VLC's saved resume position.
+                    putExtra("from_start", positionMs == 0L)
                     if (subtitleUrls.isNotEmpty()) {
                         putExtra("subtitles_location", subtitleUrls.first().toString())
                     }

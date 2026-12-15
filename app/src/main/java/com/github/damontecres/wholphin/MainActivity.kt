@@ -83,6 +83,8 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import kotlin.coroutines.cancellation.CancellationException
+import com.github.damontecres.wholphin.data.RestoredSession
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -521,95 +523,7 @@ class MainActivityViewModel
                     }
 
                     try {
-                        val needUpgrade = appUpgradeHandler.needUpgrade()
-                        if (needUpgrade) {
-                            showToast(
-                                context,
-                                context.getString(
-                                    R.string.updated_toast,
-                                    appUpgradeHandler.currentVersion.toString(),
-                                ),
-                            )
-                            appUpgradeHandler.run()
-                        }
-                        appUpgradeHandler.copySubfont(false)
-                        val prefs =
-                            preferences.data.firstOrNull() ?: AppPreferences.getDefaultInstance()
-                        // Inside the grace window a protected profile is treated as already
-                        // unlocked, so dropping to the launcher for a moment does not cost a full
-                        // sign-in (and the page you were on).
-                        val withinGrace = prefs.withinProtectionGrace(System.currentTimeMillis())
-                        val isProtected =
-                            serverRepository.current.value
-                                ?.user
-                                ?.isProtected == true
-                        val profileProtected = isProtected && !withinGrace
-                        // Restore on the grace path too: a protected profile otherwise takes the
-                        // full setup route even with "sign in automatically" off, which is exactly
-                        // the prompt being skipped here.
-                        if ((prefs.signInAutomatically || withinGrace) && !profileProtected) {
-                            val serverId = prefs.currentServerId?.toUUIDOrNull()
-                            val userId = prefs.currentUserId?.toUUIDOrNull()
-                            var offlineFallback = false
-                            val current =
-                                try {
-                                    serverRepository.restoreSession(serverId, userId)
-                                } catch (ex: Exception) {
-                                    // Server unreachable (no network / away from home). With downloads on
-                                    // the phone, open the app on the Downloads library using the saved
-                                    // server + token instead of dropping to the server list.
-                                    if (downloadRepository.hasDownloads()) {
-                                        Timber.w(ex, "restoreSession failed; opening Downloads offline")
-                                        offlineFallback = true
-                                        serverRepository.restoreSessionOffline(serverId, userId)
-                                    } else {
-                                        throw ex
-                                    }
-                                }
-                            if (current != null && offlineFallback) {
-                                navigationManager.replace(Destination.Downloads)
-                                showToast(context, "Server unreachable - showing your downloads")
-                                setupNavigationManager.navigateTo(SetupDestination.AppContent(current))
-                            } else if (current != null) {
-                                downloadRepository.scheduleSync("session restored")
-                                if (current.user.isProtected && !withinGrace) {
-                                    setupNavigationManager.navigateTo(
-                                        SetupDestination.UserList(
-                                            current.server,
-                                        ),
-                                    )
-                                } else {
-                                    // Restored
-                                    setupNavigationManager.navigateTo(
-                                        SetupDestination.AppContent(
-                                            current,
-                                        ),
-                                    )
-                                }
-                            } else {
-                                // Did not restore
-                                setupNavigationManager.navigateTo(SetupDestination.ServerList)
-                            }
-                        } else {
-                            setupNavigationManager.navigateTo(SetupDestination.Loading)
-                            backdropService.clearBackdrop()
-                            val currentServerId = prefs.currentServerId?.toUUIDOrNull()
-                            if (currentServerId != null) {
-                                val currentServer =
-                                    serverRepository.serverDao.getServer(currentServerId)?.server
-                                if (currentServer != null) {
-                                    setupNavigationManager.navigateTo(
-                                        SetupDestination.UserList(
-                                            currentServer,
-                                        ),
-                                    )
-                                } else {
-                                    setupNavigationManager.navigateTo(SetupDestination.ServerList)
-                                }
-                            } else {
-                                setupNavigationManager.navigateTo(SetupDestination.ServerList)
-                            }
-                        }
+                        handleAppStart()
                     } catch (ex: Exception) {
                         Timber.e(ex, "Error during appStart")
                         setupNavigationManager.navigateTo(SetupDestination.ServerList)
@@ -711,9 +625,14 @@ class MainActivityViewModel
          */
         @VisibleForTesting
         internal suspend fun handleAppStart() {
-            val signInAutomatically = preferences.data.first().signInAutomatically
+            val prefs = preferences.data.first()
+            // Inside the "Stay unlocked for" grace window the session is restored even with
+            // "sign in automatically" off, and a protected profile counts as already unlocked, so
+            // dropping to the launcher for a moment does not cost a sign-in (and the page you were on).
+            val withinGrace = prefs.withinProtectionGrace(System.currentTimeMillis())
+            val signInAutomatically = prefs.signInAutomatically || withinGrace
             val currentUser = serverRepository.current.value
-            if (signInAutomatically && currentUser != null && !currentUser.user.isProtected) {
+            if (signInAutomatically && currentUser != null && (withinGrace || !currentUser.user.isProtected)) {
                 // Hot reload
                 Timber.v("Hot reload restoring state")
                 setupNavigationManager.navigateTo(
@@ -722,12 +641,35 @@ class MainActivityViewModel
             } else {
                 val restoredSession =
                     if (signInAutomatically) {
-                        Timber.v("Sign in automatically")
-                        serverRepository.restoreLastSession()
+                        Timber.v("Sign in automatically (withinGrace=%s)", withinGrace)
+                        try {
+                            serverRepository.restoreLastSession(allowProtected = withinGrace)
+                        } catch (ex: CancellationException) {
+                            throw ex
+                        } catch (ex: Exception) {
+                            // Server unreachable (no network / away from home). With downloads on
+                            // the phone, open the app on the Downloads library using the saved
+                            // server + token instead of dropping to the server list.
+                            val offline =
+                                if (downloadRepository.hasDownloads()) {
+                                    serverRepository.restoreLastSessionOffline()
+                                } else {
+                                    null
+                                }
+                            if (offline == null) throw ex
+                            Timber.w(ex, "restoreLastSession failed; opening Downloads offline")
+                            navigationManager.replace(Destination.Downloads)
+                            showToast(context, "Server unreachable - showing your downloads")
+                            setupNavigationManager.navigateTo(SetupDestination.AppContent(offline))
+                            return
+                        }
                     } else {
                         serverRepository.getMostRecentServer()
                     }
                 Timber.d("Restore last session result=%s", restoredSession)
+                if (restoredSession is RestoredSession.Success) {
+                    downloadRepository.scheduleSync("session restored")
+                }
                 setupNavigationManager.navigateTo(restoredSession.destination)
             }
         }
