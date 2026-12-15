@@ -4,6 +4,9 @@ import com.github.damontecres.wholphin.data.model.BaseItem
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.playStateApi
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import org.jellyfin.sdk.model.api.UserItemDataDto
 import java.util.UUID
 import javax.inject.Inject
@@ -31,15 +34,27 @@ class FavoriteWatchManager
             }
         }
 
+        private val _favoriteChanges = MutableStateFlow(0L)
+
+        /**
+         * Bumped after every successful favourite/unfavourite, from any page.
+         * Screens that list favourites (which stay alive on the back stack) watch this to refresh.
+         */
+        val favoriteChanges: StateFlow<Long> = _favoriteChanges
+
         suspend fun setFavorite(
             itemId: UUID,
             favorite: Boolean,
-        ): UserItemDataDto =
-            if (favorite) {
-                api.userLibraryApi.markFavoriteItem(itemId).content
-            } else {
-                api.userLibraryApi.unmarkFavoriteItem(itemId).content
-            }
+        ): UserItemDataDto {
+            val result =
+                if (favorite) {
+                    api.userLibraryApi.markFavoriteItem(itemId).content
+                } else {
+                    api.userLibraryApi.unmarkFavoriteItem(itemId).content
+                }
+            _favoriteChanges.update { it + 1 }
+            return result
+        }
 
         suspend fun removeContinueWatching(item: BaseItem) {
         }
