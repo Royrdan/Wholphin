@@ -94,7 +94,7 @@ fun SeriesOverviewContent(
     playOnClick: (Duration) -> Unit,
     watchOnClick: () -> Unit,
     favoriteOnClick: () -> Unit,
-    addToListOnClick: ((java.util.UUID) -> Unit)? = null,
+    showMyList: Boolean = false,
     downloadOnClick: ((BaseItem) -> Unit)? = null,
     moreOnClick: () -> Unit,
     overviewOnClick: () -> Unit,
@@ -326,7 +326,8 @@ fun SeriesOverviewContent(
                             episodeRowFocusRequester.tryRequestFocus()
                         },
                         favoriteOnClick = favoriteOnClick,
-                        addToListOnClick = addToListOnClick?.let { cb -> { cb(ep.id) } },
+                        // My List holds shows, not episodes: the button saves the whole show.
+                        myListItemId = if (showMyList) series.id else null,
                         downloadOnClick = downloadOnClick?.let { cb -> { cb(ep) } },
                         buttonOnFocusChanged = {
                             if (it.isFocused) {

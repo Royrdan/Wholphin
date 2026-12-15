@@ -568,6 +568,14 @@
     <string name="watchlist_title">My List</string>
     <string name="add_to_watchlist">Add to My List</string>
     <string name="remove_from_watchlist">Remove from My List</string>
+    <string name="watchlist_button_add">Add to My List</string>
+    <string name="watchlist_button_on">On My List</string>
+    <string name="watchlist_button_add_show">Add show to My List</string>
+    <string name="watchlist_button_on_show">Show is on My List</string>
+    <string name="added_to_watchlist">Added to My List</string>
+    <string name="removed_from_watchlist">Removed from My List</string>
+    <string name="watchlist_add_failed">Couldn\'t add to My List - no profile signed in</string>
+    <string name="add_to_playlist_menu">Add to playlist…</string>
     <string name="increase_all_cards_size">Increase size for all cards</string>
     <string name="decrease_all_cards_size">Decrease size for all cards</string>
     <string name="use_thumb_images">Use thumb images</string>

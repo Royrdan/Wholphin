@@ -270,7 +270,7 @@ fun SeriesOverview(
                         viewModel.setWatched(it.id, !played, position.episodeRowIndex)
                     }
                 },
-                addToListOnClick = { contextActions.onClickAddPlaylist.invoke(it) },
+                showMyList = true,
                 downloadOnClick = { ep -> downloadTarget = DownloadTarget.Episode(ep) },
                 favoriteOnClick = {
                     episodeList?.getOrNull(position.episodeRowIndex)?.let {

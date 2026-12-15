@@ -13,6 +13,10 @@ interface WatchlistDao {
     @Query("SELECT itemId FROM WatchlistItem WHERE userId = :userId ORDER BY addedAt DESC")
     suspend fun getItemIds(userId: Int): List<UUID>
 
+    /** Full rows (id + when it was added), most-recently-added first. */
+    @Query("SELECT * FROM WatchlistItem WHERE userId = :userId ORDER BY addedAt DESC")
+    suspend fun getEntries(userId: Int): List<WatchlistItem>
+
     @Query("SELECT EXISTS(SELECT 1 FROM WatchlistItem WHERE userId = :userId AND itemId = :itemId)")
     suspend fun exists(
         userId: Int,

@@ -89,7 +89,8 @@ fun ExpandablePlayButtons(
     chooseVersionParams: ChooseVersionParams?,
     buttonOnFocusChanged: (FocusState) -> Unit,
     modifier: Modifier = Modifier,
-    addToListOnClick: (() -> Unit)? = null,
+    myListItemId: java.util.UUID? = null,
+    myListForShow: Boolean = false,
     downloadOnClick: (() -> Unit)? = null,
 ) {
     val resources = LocalResources.current
@@ -139,6 +140,18 @@ fun ExpandablePlayButtons(
             }
         }
 
+        // My List (watchlist) - the main "save for later" action, labelled so it is obvious.
+        // Jellyfin playlists live in the More menu as "Add to playlist…".
+        if (myListItemId != null) {
+            item("my_list") {
+                MyListButton(
+                    itemId = myListItemId,
+                    forShow = myListForShow,
+                    modifier = Modifier.onFocusChanged(buttonOnFocusChanged),
+                )
+            }
+        }
+
         if (chooseVersionParams != null && chooseVersionParams.mediaSources.size > 1) {
             item {
                 ExpandableFaButton(
@@ -182,18 +195,6 @@ fun ExpandablePlayButtons(
                 iconColor = if (favorite) Color.Red else Color.Unspecified,
                 modifier = Modifier.onFocusChanged(buttonOnFocusChanged),
             )
-        }
-
-        // Add to list (playlist) button
-        if (addToListOnClick != null) {
-            item("add_to_list") {
-                ExpandableFaButton(
-                    title = R.string.add_to_list,
-                    iconStringRes = R.string.fa_list_ul,
-                    onClick = addToListOnClick,
-                    modifier = Modifier.onFocusChanged(buttonOnFocusChanged),
-                )
-            }
         }
 
         // Offline download button (opens the download picker sheet)

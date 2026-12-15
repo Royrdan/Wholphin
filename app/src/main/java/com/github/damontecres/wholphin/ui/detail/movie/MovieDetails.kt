@@ -201,7 +201,7 @@ fun MovieDetails(
                 favoriteOnClick = {
                     viewModel.setFavorite(movie.id, !movie.favorite)
                 },
-                addToListOnClick = { contextActions.onClickAddPlaylist.invoke(movie.id) },
+                myListItemId = movie.id,
                 downloadOnClick = { downloadTarget = DownloadTarget.Movie(movie) },
                 onLongClickPerson = { index, person ->
                     showContextMenu =
@@ -305,7 +305,7 @@ fun MovieDetailsContent(
     watchOnClick: () -> Unit,
     favoriteOnClick: () -> Unit,
     moreOnClick: () -> Unit,
-    addToListOnClick: (() -> Unit)? = null,
+    myListItemId: UUID? = null,
     downloadOnClick: (() -> Unit)? = null,
     onClickItem: (Int, BaseItem) -> Unit,
     onClickPerson: (Person) -> Unit,
@@ -366,7 +366,7 @@ fun MovieDetailsContent(
                         moreOnClick = moreOnClick,
                         watchOnClick = watchOnClick,
                         favoriteOnClick = favoriteOnClick,
-                        addToListOnClick = addToListOnClick,
+                        myListItemId = myListItemId,
                         downloadOnClick = downloadOnClick,
                         buttonOnFocusChanged = {
                             if (it.isFocused) {

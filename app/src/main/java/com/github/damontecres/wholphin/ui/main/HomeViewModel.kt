@@ -1,6 +1,7 @@
 package com.github.damontecres.wholphin.ui.main
 
 import android.content.Context
+import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.damontecres.wholphin.data.ServerRepository
@@ -9,6 +10,7 @@ import com.github.damontecres.wholphin.data.model.HomeRowConfig
 import com.github.damontecres.wholphin.data.model.ServerUserConfig
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.HomePagePreferences
+import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.services.BackdropService
 import com.github.damontecres.wholphin.services.DatePlayedService
 import com.github.damontecres.wholphin.services.FavoriteWatchManager
@@ -37,6 +39,7 @@ import com.github.damontecres.wholphin.util.WholphinDispatchers
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -45,7 +48,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.api.client.exception.InvalidStatusException
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.UserItemDataDto
@@ -113,6 +115,12 @@ class HomeViewModel
                             loadHomeRows(userDto, settings)
                         }
                 }
+            // My List changed somewhere (a detail page's My List button, a long-press menu on
+            // another screen): refresh the My List row in place. Without this the row kept the
+            // list it loaded at start-up, so newly added titles never showed until a restart.
+            viewModelScope.launchIO {
+                watchlistService.changes.drop(1).collect { refreshWatchlistRowsQuietly() }
+            }
         }
 
         /** Context captured at load so individual rows can be fetched lazily as they scroll in */
@@ -154,6 +162,9 @@ class HomeViewModel
                             dataLoadingJob =
                                 viewModelScope.launchIO {
                                     loadHomeRows(userDto, settings)
+                                    // Back on home: pick up anything watched since (watched
+                                    // titles drop off My List) - only touches rows already shown.
+                                    refreshWatchlistRowsQuietly()
                                 }
                         } else {
                             Timber.d(
@@ -304,9 +315,13 @@ class HomeViewModel
 
         fun addToWatchlist(itemId: UUID) =
             viewModelScope.launch(ExceptionHandler(autoToast = true) + WholphinDispatchers.IO) {
-                watchlistService.add(itemId)
-                // Only refresh the "My List" row(s); leave the rest (and focus) untouched.
-                withContext(WholphinDispatchers.Main) { reloadWatchlistRows() }
+                val added = watchlistService.add(itemId)
+                // The My List row refreshes itself via watchlistService.changes (see init).
+                showToast(
+                    context,
+                    context.getString(if (added) R.string.added_to_watchlist else R.string.watchlist_add_failed),
+                    Toast.LENGTH_SHORT,
+                )
             }
 
         fun removeFromWatchlist(itemId: UUID) =
@@ -362,27 +377,41 @@ class HomeViewModel
             }
         }
 
-        /** Reload only the watchlist ("My List") rows so add/remove shows immediately without a full,
-         * focus-stealing page reload. */
-        private fun reloadWatchlistRows() {
-            val indices =
-                state.value.settings.rows.mapIndexedNotNull { index, r ->
-                    if (r.config is HomeRowConfig.Watchlist) index else null
+        /**
+         * Re-fetch the My List row(s) and swap the new items in, WITHOUT blanking the row to a
+         * loading placeholder first (that steals focus into the nav drawer - see HomePage's
+         * loadingFocusRow). Only rows already fetched are touched; the rest load lazily anyway.
+         */
+        private suspend fun refreshWatchlistRowsQuietly() {
+            val ctx = loadContext ?: return
+            val st = state.value
+            val generation = st.loadGeneration
+            st.settings.rows.forEachIndexed { index, row ->
+                if (row.config !is HomeRowConfig.Watchlist || index !in requestedRows) return@forEachIndexed
+                val result =
+                    try {
+                        homeSettingsService.fetchDataForRow(
+                            row = row.config,
+                            scope = viewModelScope,
+                            prefs = ctx.prefs,
+                            userDto = ctx.userDto,
+                            libraries = ctx.libraries,
+                            limit = ctx.prefs.maxItemsPerRow,
+                            isRefresh = false,
+                        )
+                    } catch (ex: CancellationException) {
+                        throw ex
+                    } catch (ex: Exception) {
+                        Timber.w(ex, "My List refresh failed")
+                        return@forEachIndexed
+                    }
+                _state.update { cur ->
+                    if (cur.loadGeneration == generation && index < cur.homeRows.size) {
+                        cur.copy(homeRows = cur.homeRows.toMutableList().apply { set(index, result) })
+                    } else {
+                        cur
+                    }
                 }
-            if (indices.isEmpty()) return
-            _state.update { st ->
-                st.copy(
-                    homeRows =
-                        st.homeRows.toMutableList().apply {
-                            indices.forEach { i ->
-                                if (i < size) set(i, HomeRowLoadingState.Pending(EmptyStringProvider))
-                            }
-                        },
-                )
-            }
-            indices.forEach { i ->
-                requestedRows.remove(i)
-                loadRow(i)
             }
         }
 
