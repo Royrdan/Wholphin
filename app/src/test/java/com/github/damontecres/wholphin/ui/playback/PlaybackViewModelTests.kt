@@ -119,6 +119,7 @@ class PlaybackViewModelTests {
     fun create(destination: Destination): PlaybackViewModel =
         PlaybackViewModel(
             context = mockContext,
+            downloadRepository = mockk(relaxed = true),
             api = mockApi,
             jellyfin = mockJellyfin,
             navigationManager = mockNavigationManager,

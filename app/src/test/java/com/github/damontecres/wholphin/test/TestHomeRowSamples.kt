@@ -84,6 +84,8 @@ class TestHomeRowSamples {
                     query = listOf(KeyValueEntry("key", "value")),
                     headers = listOf(KeyValueEntry("X-Header", "1234")),
                 ),
+                HomeRowConfig.NewEpisodes(),
+                HomeRowConfig.Watchlist(),
             )
     }
 
@@ -108,6 +110,8 @@ class TestHomeRowSamples {
                 is HomeRowConfig.TvChannels -> foundTypes.add(it::class)
                 is HomeRowConfig.Studios -> foundTypes.add(it::class)
                 is HomeRowConfig.CustomEndpoint -> foundTypes.add(it::class)
+                is HomeRowConfig.NewEpisodes -> foundTypes.add(it::class)
+                is HomeRowConfig.Watchlist -> foundTypes.add(it::class)
             }
         }
         Assert.assertEquals(HomeRowConfig::class.sealedSubclasses.size, foundTypes.size)
@@ -138,6 +142,7 @@ class TestHomeRowSamples {
                 displayPreferencesService = mockk(),
                 serverPluginApi = mockk(),
                 serverDao = mockk(),
+                watchlistService = mockk(),
             )
 
         val str = """{

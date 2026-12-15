@@ -23,6 +23,8 @@ import com.github.damontecres.wholphin.data.PlaybackLanguageChoiceDao
 import com.github.damontecres.wholphin.data.RememberedTabDao
 import com.github.damontecres.wholphin.data.SeerrServerDao
 import com.github.damontecres.wholphin.data.SeriesTrackChoiceDao
+import com.github.damontecres.wholphin.data.WatchlistDao
+import com.github.damontecres.wholphin.data.download.DownloadDao
 import com.github.damontecres.wholphin.data.ServerPreferencesDao
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.preferences.AppPreferences
@@ -270,6 +272,14 @@ object TestDatabaseModule {
         @Provides
         @Singleton
         fun seriesTrackChoiceTabDao(db: AppDatabase): SeriesTrackChoiceDao = db.seriesTrackChoiceDao()
+
+        @Provides
+        @Singleton
+        fun watchlistDao(db: AppDatabase): WatchlistDao = db.watchlistDao()
+
+        @Provides
+        @Singleton
+        fun downloadDao(db: AppDatabase): DownloadDao = db.downloadDao()
 
         @Provides
         @Singleton
