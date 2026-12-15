@@ -61,6 +61,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -133,6 +134,10 @@ class FavoritesViewModel
                         it.copy(loadingState = FavoritesLoadingState.NoFavorites)
                     }
                 }
+
+                favoriteWatchManager.favoriteChanges
+                    .drop(1)
+                    .collectLatestIn(viewModelScope) { refreshAllTypes() }
 
                 userPreferencesService.flow
                     .map { it.appPreferences.interfacePreferences.showClock }
@@ -425,6 +430,35 @@ class FavoritesViewModel
 
         private fun collectionStateFor(type: BaseItemKind): CollectionFolderState? = state.value.favorites[type]
 
+        /**
+         * Re-query every favourites tab, keeping each tab's sort/filter/view options.
+         * Called when a favourite changes anywhere in the app, so returning to this page
+         * (which stays alive on the back stack) doesn't show removed items.
+         */
+        private suspend fun refreshAllTypes() {
+            val current = state.value.favorites.toMap()
+            current.forEach { (type, cs) ->
+                fetchType(type, cs.sortAndDirection, cs.filter, cs.viewOptions)
+            }
+            _state.update {
+                when {
+                    it.tabs.isEmpty() && it.loadingState is FavoritesLoadingState.Success ->
+                        it.copy(loadingState = FavoritesLoadingState.NoFavorites)
+
+                    it.tabs.isNotEmpty() && it.tabKey !in it.tabs.keys ->
+                        it.copy(
+                            tabKey = it.tabs.keys.first(),
+                            loadingState = FavoritesLoadingState.Success,
+                        )
+
+                    it.tabs.isNotEmpty() && it.loadingState is FavoritesLoadingState.NoFavorites ->
+                        it.copy(loadingState = FavoritesLoadingState.Success)
+
+                    else -> it
+                }
+            }
+        }
+
         fun updateSelectedTabKey(newKey: BaseItemKind) {
             viewModelScope.launchDefault { backdropService.clearBackdrop() }
             viewModelScope.launchIO {
@@ -578,16 +612,8 @@ class FavoritesViewModel
                 favorite: Boolean,
             ) {
                 viewModelScope.launch(ExceptionHandler() + WholphinDispatchers.IO) {
-                    favoriteWatchManager.setWatched(itemId, favorite)
-                    collectionStateFor(type)?.let { collectionState ->
-                        // TODO use pager.refreshPagesAfter ??
-                        fetchType(
-                            type,
-                            collectionState.sortAndDirection,
-                            collectionState.filter,
-                            collectionState.viewOptions,
-                        )
-                    }
+                    favoriteWatchManager.setFavorite(itemId, favorite)
+                    // List reload happens via favoriteWatchManager.favoriteChanges (see init)
                 }
             }
 
