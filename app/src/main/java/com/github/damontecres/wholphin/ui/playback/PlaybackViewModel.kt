@@ -1502,6 +1502,19 @@ class PlaybackViewModel
                                     subtitleIndex = subtitleIndex,
                                     source = source,
                                     onFailure = onFailure,
+                                    keepPlayerSubtitles = {
+                                        val current = state.value
+                                        val keep =
+                                            current.currentMediaInfo.synthesisedSubtitles &&
+                                                (current.currentPlayback?.subtitleIndex ?: -1) >= 0
+                                        if (keep) {
+                                            android.util.Log.i(
+                                                "WholphinSUB",
+                                                "keeping auto-enabled subtitles: server source lists none",
+                                            )
+                                        }
+                                        keep
+                                    },
                                 )
                             } else if (externalSubtitle != null) {
                                 TracksChangedListener(

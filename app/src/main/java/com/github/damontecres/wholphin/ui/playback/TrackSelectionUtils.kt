@@ -24,10 +24,13 @@ object TrackSelectionUtils {
         audioIndex: Int?,
         subtitleIndex: Int?,
         source: MediaSourceInfo,
+        keepTextSelection: Boolean = false,
     ): TrackSelectionResult {
         val paramsBuilder = trackSelectionParams.buildUpon()
         val subtitleSelected =
-            if (subtitleIndex != null && subtitleIndex >= 0) {
+            if (keepTextSelection) {
+                TrackSelected.SELECTED
+            } else if (subtitleIndex != null && subtitleIndex >= 0) {
                 val subtitleIsExternal = source.findExternalSubtitle(subtitleIndex) != null
                 val chosenTrack =
                     if (subtitleIsExternal) {

@@ -11,6 +11,12 @@ class TracksChangedListener(
     val subtitleIndex: Int?,
     val source: MediaSourceInfo,
     val onFailure: () -> Unit,
+    /**
+     * True when subtitles were already switched on from the player's own text tracks. [source] can
+     * describe a different file than the one playing (the resolver swapped copies and the server
+     * still has the old probe), so its "no subtitles" must not switch those off again.
+     */
+    val keepPlayerSubtitles: () -> Boolean = { false },
 ) : Player.Listener {
     override fun onTracksChanged(tracks: Tracks) {
         Timber.v("onTracksChanged: $tracks")
@@ -22,6 +28,7 @@ class TracksChangedListener(
                     audioIndex,
                     subtitleIndex,
                     source,
+                    keepTextSelection = subtitleIndex == null && keepPlayerSubtitles(),
                 )
             Timber.v("onTracksChanged: %s", result)
             player.removeListener(this)
