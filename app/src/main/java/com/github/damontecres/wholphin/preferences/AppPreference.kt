@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.preferences
 
+import com.github.damontecres.wholphin.services.ThemeCatalogueService
 import android.content.Context
 import androidx.annotation.ArrayRes
 import androidx.annotation.StringRes
@@ -645,6 +646,17 @@ sealed interface AppPreference<Pref, T> {
                     prefs.update { updateUrl = value }
                 },
                 summary = R.string.update_url_summary,
+            )
+
+        val ThemesCatalogueUrl =
+            AppStringPreference<AppPreferences>(
+                title = R.string.themes_catalogue_url,
+                defaultValue = ThemeCatalogueService.DEFAULT_CATALOGUE_URL,
+                getter = { it.themesCatalogueUrl.ifBlank { ThemeCatalogueService.DEFAULT_CATALOGUE_URL } },
+                setter = { prefs, value ->
+                    prefs.update { themesCatalogueUrl = value.trim() }
+                },
+                summary = null,
             )
 
         val OssLicenseInfo =
@@ -1406,6 +1418,12 @@ val advancedPreferences =
                             listOf(AppPreference.ExternalPlayerApp),
                         ),
                     ),
+            ),
+        )
+        add(
+            PreferenceGroup(
+                title = R.string.for_you,
+                preferences = listOf(AppPreference.ThemesCatalogueUrl),
             ),
         )
         if (UpdateChecker.ACTIVE) {

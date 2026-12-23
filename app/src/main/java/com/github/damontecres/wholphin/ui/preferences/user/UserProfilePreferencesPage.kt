@@ -44,6 +44,7 @@ import androidx.tv.material3.Text
 import androidx.tv.material3.surfaceColorAtElevation
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.JellyfinUserPreferences
+import com.github.damontecres.wholphin.data.model.ThemeAudience
 import com.github.damontecres.wholphin.preferences.AppChoicePreference
 import com.github.damontecres.wholphin.preferences.AppPreference
 import com.github.damontecres.wholphin.preferences.SubtitleModePreference
@@ -92,6 +93,7 @@ fun UserProfilePreferencesContent(
     val preferences by viewModel.userAppPreferences.collectAsState()
     val audioLanguagePref by viewModel.audioLanguage.collectAsState()
     val subtitleLanguagePref by viewModel.subtitleLanguage.collectAsState()
+    val themeAudience by viewModel.themeAudience.collectAsState()
     var showPreferredLanguageDialog by remember { mutableStateOf<Boolean?>(null) }
 
     var visible by remember { mutableStateOf(false) }
@@ -187,6 +189,21 @@ fun UserProfilePreferencesContent(
                                         summary = subtitleLanguagePref.selected.displayString.getString(),
                                         interactionSource = interactionSource,
                                         modifier = modifier,
+                                    )
+                                }
+
+                                UserProfileSettings.ThemesAudiencePref -> {
+                                    val values = stringArrayResource(R.array.themes_audience_options).toList()
+                                    ChoicePreference(
+                                        title = stringResource(pref.title),
+                                        summary = values[themeAudience.ordinal],
+                                        possibleValues = values,
+                                        selectedIndex = themeAudience.ordinal,
+                                        onValueChange = { index ->
+                                            viewModel.setThemeAudience(ThemeAudience.entries[index])
+                                        },
+                                        modifier = modifier,
+                                        interactionSource = interactionSource,
                                     )
                                 }
 

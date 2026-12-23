@@ -270,4 +270,7 @@ message AppPreferences {
 
   // When the app last left the foreground, used to measure the grace period above.
   int64 last_foreground_exit_ms = 16;
+
+  // Where the themed rows ("For You") are read from. Empty means the built-in default.
+  string themes_catalogue_url = 17;
 }

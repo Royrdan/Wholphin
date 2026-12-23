@@ -2,6 +2,7 @@ package com.github.damontecres.wholphin.preferences
 
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.JellyfinUserPreferences
+import com.github.damontecres.wholphin.data.model.ThemeAudience
 import com.github.damontecres.wholphin.ui.preferences.PreferenceGroup
 
 /**
@@ -46,8 +47,27 @@ object UserProfileSettings {
             valueToIndex = { it.ordinal },
         )
 
+    /**
+     * Which set of themed rows ("For You") this profile gets. Kept per profile by
+     * ThemeCatalogueService, not in [JellyfinUserPreferences], so the getter/setter are unused.
+     */
+    val ThemesAudiencePref =
+        AppChoicePreference<JellyfinUserPreferences, ThemeAudience>(
+            title = R.string.themes_audience,
+            defaultValue = ThemeAudience.ADULTS,
+            getter = { ThemeAudience.ADULTS },
+            setter = { prefs, _ -> prefs },
+            displayValues = R.array.themes_audience_options,
+            indexToValue = { ThemeAudience.entries[it] },
+            valueToIndex = { it.ordinal },
+        )
+
     val Preferences =
         listOf(
+            PreferenceGroup(
+                title = R.string.for_you,
+                preferences = listOf(ThemesAudiencePref),
+            ),
             PreferenceGroup(
                 title = R.string.profile_specific_settings_from_server,
                 preferences =
