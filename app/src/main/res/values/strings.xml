@@ -1005,4 +1005,14 @@
     <string name="home_settings_source_web">User web client</string>
     <string name="managed_by_server">Managed by server</string>
     <string name="error">Error</string>
+    <string name="for_you">For You</string>
+    <string name="for_you_empty">No themed rows right now</string>
+    <string name="themed_rows_all">For You: all active themed rows</string>
+    <string name="themed_row_one">Themed row: %1$s</string>
+    <string name="themes_catalogue_url">Themed rows address</string>
+    <string name="themes_audience">Themed rows for</string>
+    <string-array name="themes_audience_options">
+        <item>Adults</item>
+        <item>Kids</item>
+    </string-array>
 </resources>
