@@ -1,5 +1,8 @@
 package com.github.damontecres.wholphin.test
 
+import com.github.damontecres.wholphin.data.model.ThemeAudience
+import com.github.damontecres.wholphin.data.model.ThemeAudienceChoice
+import com.github.damontecres.wholphin.data.model.resolveThemeAudience
 import com.github.damontecres.wholphin.data.model.HomeRowConfig
 import com.github.damontecres.wholphin.data.model.ThemeCatalogue
 import com.github.damontecres.wholphin.data.model.ThemeItem
@@ -199,6 +202,30 @@ class TestThemeCatalogue {
 
         // Nothing active: the placeholder row disappears
         Assert.assertEquals(listOf(before, single, after), expandThemedRows(listOf(before, all, single, after), emptyList()))
+    }
+
+    @Test
+    fun `Nothing picked means kids for a profile with an age limit and adults otherwise`() {
+        Assert.assertEquals(ThemeAudience.KIDS, resolveThemeAudience(ThemeAudienceChoice.AUTOMATIC, hasParentalLimit = true))
+        Assert.assertEquals(ThemeAudience.ADULTS, resolveThemeAudience(ThemeAudienceChoice.AUTOMATIC, hasParentalLimit = false))
+    }
+
+    @Test
+    fun `An explicit pick always wins over the age limit`() {
+        Assert.assertEquals(ThemeAudience.ADULTS, resolveThemeAudience(ThemeAudienceChoice.ADULTS, hasParentalLimit = true))
+        Assert.assertEquals(ThemeAudience.ADULTS, resolveThemeAudience(ThemeAudienceChoice.ADULTS, hasParentalLimit = false))
+        Assert.assertEquals(ThemeAudience.KIDS, resolveThemeAudience(ThemeAudienceChoice.KIDS, hasParentalLimit = true))
+        Assert.assertEquals(ThemeAudience.KIDS, resolveThemeAudience(ThemeAudienceChoice.KIDS, hasParentalLimit = false))
+    }
+
+    @Test
+    fun `The pick is one of three states and automatic comes first`() {
+        // The settings list is built in this order: Automatic, Adults, Kids
+        Assert.assertEquals(
+            listOf(ThemeAudienceChoice.AUTOMATIC, ThemeAudienceChoice.ADULTS, ThemeAudienceChoice.KIDS),
+            ThemeAudienceChoice.entries.toList(),
+        )
+        Assert.assertEquals(listOf("adults", "kids"), ThemeAudience.entries.map { it.queryValue })
     }
 
     @Test

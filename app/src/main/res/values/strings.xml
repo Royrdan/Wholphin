@@ -1011,6 +1011,7 @@
     <string name="themed_row_one">Themed row: %1$s</string>
     <string name="themes_catalogue_url">Themed rows address</string>
     <string name="themes_audience">Themed rows for</string>
+    <string name="themes_audience_automatic">Automatic (%1$s)</string>
     <string-array name="themes_audience_options">
         <item>Adults</item>
         <item>Kids</item>

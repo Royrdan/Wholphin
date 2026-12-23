@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.ui.main
 
+import kotlinx.coroutines.flow.drop
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -84,6 +85,16 @@ class ForYouViewModel
         val state: StateFlow<ForYouState> = _state
 
         private var loadJob: Job? = null
+
+        init {
+            // Kids/adults switched in Settings: show the other set straight away
+            viewModelScope.launchIO {
+                themeCatalogueService.changes.drop(1).collect {
+                    loadJob?.join()
+                    init()
+                }
+            }
+        }
 
         /**
          * Load the rows. Safe to call every time the page comes back into view: once rows are on

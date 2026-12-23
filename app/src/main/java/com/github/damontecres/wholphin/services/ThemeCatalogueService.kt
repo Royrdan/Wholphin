@@ -1,5 +1,9 @@
 package com.github.damontecres.wholphin.services
 
+import com.github.damontecres.wholphin.data.model.ThemeAudienceChoice
+import com.github.damontecres.wholphin.data.model.resolveThemeAudience
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import androidx.datastore.core.DataStore
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
@@ -88,18 +92,45 @@ class ThemeCatalogueService
         private val mutex = Mutex()
         private var cached: Cached? = null
 
-        fun audienceFlow(userId: UUID): Flow<ThemeAudience> =
+        /**
+         * Goes up by one whenever a profile's kids/adults pick changes, so pages showing themed
+         * rows can reload straight away instead of waiting for the cache to run out.
+         */
+        val changes = MutableStateFlow(0)
+
+        /**
+         * What the profile has picked. Nothing saved means [ThemeAudienceChoice.AUTOMATIC].
+         */
+        fun choiceFlow(userId: UUID): Flow<ThemeAudienceChoice> =
             keyValueService
-                .get(userId, AUDIENCE_KEY, ThemeAudience.ADULTS.name)
-                .map { name -> ThemeAudience.entries.firstOrNull { it.name == name } ?: ThemeAudience.ADULTS }
+                .get(userId, CHOICE_KEY, ThemeAudienceChoice.AUTOMATIC.name)
+                .map { name -> ThemeAudienceChoice.entries.firstOrNull { it.name == name } ?: ThemeAudienceChoice.AUTOMATIC }
 
-        suspend fun getAudience(userId: UUID): ThemeAudience = audienceFlow(userId).first()
+        /**
+         * Whether Jellyfin has a parental age limit set for this profile (only known for the
+         * profile that is signed in)
+         */
+        fun hasParentalLimit(userId: UUID): Boolean =
+            serverRepository.currentUserDto
+                ?.takeIf { it.id == userId }
+                ?.policy
+                ?.maxParentalRating != null
 
-        suspend fun setAudience(
+        suspend fun getAudience(userId: UUID): ThemeAudience {
+            val choice = choiceFlow(userId).first()
+            val limited = hasParentalLimit(userId)
+            val audience = resolveThemeAudience(choice, limited)
+            log("profile choice=$choice ageLimit=$limited -> ${audience.queryValue}")
+            return audience
+        }
+
+        suspend fun setChoice(
             userId: UUID,
-            audience: ThemeAudience,
+            choice: ThemeAudienceChoice,
         ) {
-            keyValueService.save(userId, AUDIENCE_KEY, audience.name)
+            keyValueService.save(userId, CHOICE_KEY, choice.name)
+            mutex.withLock { cached = null }
+            changes.update { it + 1 }
         }
 
         suspend fun catalogueUrl(): String =
@@ -278,7 +309,9 @@ class ThemeCatalogueService
         companion object {
             const val DEFAULT_CATALOGUE_URL = "http://jfresolve.internal:8765"
             const val LOG_TAG = "WholphinThemes"
-            private const val AUDIENCE_KEY = "themes_audience"
+            // Not "themes_audience": the first build kept a plain Adults/Kids value under that
+            // name, and that must never be read back as a deliberate pick.
+            private const val CHOICE_KEY = "themes_audience_choice"
             private const val SAVED_KEY_PREFIX = "themes_last_good_"
             private const val LIVE_CACHE_MS = 5 * 60 * 1000L
             private const val FALLBACK_CACHE_MS = 60 * 1000L

@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.preferences
 
+import com.github.damontecres.wholphin.data.model.ThemeAudienceChoice
 import com.github.damontecres.wholphin.services.ThemeCatalogueService
 import android.content.Context
 import androidx.annotation.ArrayRes
@@ -648,6 +649,21 @@ sealed interface AppPreference<Pref, T> {
                 summary = R.string.update_url_summary,
             )
 
+        /**
+         * Which set of themed rows ("For You") the signed-in profile gets. Kept per profile by
+         * ThemeCatalogueService, not in [AppPreferences], so the getter/setter are unused.
+         */
+        val ThemesAudience =
+            AppChoicePreference<AppPreferences, ThemeAudienceChoice>(
+                title = R.string.themes_audience,
+                defaultValue = ThemeAudienceChoice.AUTOMATIC,
+                getter = { ThemeAudienceChoice.AUTOMATIC },
+                setter = { prefs, _ -> prefs },
+                displayValues = R.array.themes_audience_options,
+                indexToValue = { ThemeAudienceChoice.entries[it] },
+                valueToIndex = { it.ordinal },
+            )
+
         val ThemesCatalogueUrl =
             AppStringPreference<AppPreferences>(
                 title = R.string.themes_catalogue_url,
@@ -1261,6 +1277,7 @@ val basicPreferences =
                 listOf(
                     AppPreference.ProtectProfilePreference,
                     AppPreference.CustomizeHome,
+                    AppPreference.ThemesAudience,
                     AppPreference.UserPinnedNavDrawerItems,
                     AppPreference.UserInterfaceLanguage,
                     AppPreference.UserProfileSettings,
@@ -1423,7 +1440,7 @@ val advancedPreferences =
         add(
             PreferenceGroup(
                 title = R.string.for_you,
-                preferences = listOf(AppPreference.ThemesCatalogueUrl),
+                preferences = listOf(AppPreference.ThemesAudience, AppPreference.ThemesCatalogueUrl),
             ),
         )
         if (UpdateChecker.ACTIVE) {

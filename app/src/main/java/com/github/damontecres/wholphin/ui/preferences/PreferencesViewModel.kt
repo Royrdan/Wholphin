@@ -1,5 +1,11 @@
 package com.github.damontecres.wholphin.ui.preferences
 
+import com.github.damontecres.wholphin.data.model.ThemeAudience
+import com.github.damontecres.wholphin.data.model.ThemeAudienceChoice
+import com.github.damontecres.wholphin.data.model.resolveThemeAudience
+import com.github.damontecres.wholphin.services.ThemeCatalogueService
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -56,7 +62,29 @@ class PreferencesViewModel
         private val seerrServerRepository: SeerrServerRepository,
         private val updateChecker: UpdateChecker,
         private val serverReportService: ServerReportService,
+        private val themeCatalogueService: ThemeCatalogueService,
     ) : ViewModel() {
+        /** What the signed-in profile has picked for its themed rows */
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        val themeAudienceChoice: StateFlow<ThemeAudienceChoice> =
+            serverRepository.currentUserFlow
+                .flatMapLatest { user ->
+                    if (user == null) flowOf(ThemeAudienceChoice.AUTOMATIC) else themeCatalogueService.choiceFlow(user.id)
+                }.stateIn(viewModelScope, SharingStarted.Eagerly, ThemeAudienceChoice.AUTOMATIC)
+
+        /** What "Automatic" means for the signed-in profile right now */
+        fun automaticThemeAudience(): ThemeAudience =
+            resolveThemeAudience(
+                ThemeAudienceChoice.AUTOMATIC,
+                serverRepository.currentUser?.id?.let { themeCatalogueService.hasParentalLimit(it) } ?: false,
+            )
+
+        fun setThemeAudienceChoice(choice: ThemeAudienceChoice) {
+            viewModelScope.launchIO {
+                serverRepository.currentUser?.id?.let { themeCatalogueService.setChoice(it, choice) }
+            }
+        }
+
         val currentUser =
             serverRepository.currentUserFlow.stateIn(
                 viewModelScope,

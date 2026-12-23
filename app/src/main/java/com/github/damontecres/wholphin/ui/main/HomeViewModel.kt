@@ -125,6 +125,19 @@ class HomeViewModel
             viewModelScope.launchIO {
                 watchlistService.changes.drop(1).collect { refreshWatchlistRowsQuietly() }
             }
+            // Kids/adults switched in Settings: themed rows on the home page follow straight away
+            viewModelScope.launchIO {
+                themeCatalogueService.changes.drop(1).collect {
+                    val userDto = serverRepository.currentUserDto ?: return@collect
+                    val settings = homeSettingsService.currentSettings.first()
+                    if (settings == HomePageResolvedSettings.EMPTY || userDto.id != settings.userId) return@collect
+                    if (settings.rows.none { it.config is HomeRowConfig.ThemedRow }) return@collect
+                    val before = state.value.loadGeneration
+                    loadHomeRows(userDto, settings)
+                    // Same set of rows as before (e.g. only single-theme rows): still refetch them
+                    if (state.value.loadGeneration == before) reload()
+                }
+            }
         }
 
         /** Context captured at load so individual rows can be fetched lazily as they scroll in */

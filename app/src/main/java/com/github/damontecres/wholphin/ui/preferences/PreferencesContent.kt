@@ -1,5 +1,7 @@
 package com.github.damontecres.wholphin.ui.preferences
 
+import com.github.damontecres.wholphin.data.model.ThemeAudienceChoice
+import androidx.compose.ui.res.stringArrayResource
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -606,6 +608,28 @@ fun PreferencesContent(
                                             }
                                         },
                                         modifier = focusModifier,
+                                    )
+                                }
+
+                                AppPreference.ThemesAudience -> {
+                                    val choice by viewModel.themeAudienceChoice.collectAsState()
+                                    val names = stringArrayResource(R.array.themes_audience_options)
+                                    val automatic =
+                                        stringResource(
+                                            R.string.themes_audience_automatic,
+                                            names[viewModel.automaticThemeAudience().ordinal],
+                                        )
+                                    val values = listOf(automatic) + names
+                                    ChoicePreference(
+                                        title = stringResource(pref.title),
+                                        summary = values[choice.ordinal],
+                                        possibleValues = values,
+                                        selectedIndex = choice.ordinal,
+                                        onValueChange = { index ->
+                                            viewModel.setThemeAudienceChoice(ThemeAudienceChoice.entries[index])
+                                        },
+                                        modifier = focusModifier,
+                                        interactionSource = interactionSource,
                                     )
                                 }
 

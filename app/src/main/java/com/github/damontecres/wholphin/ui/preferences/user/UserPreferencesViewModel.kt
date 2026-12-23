@@ -7,10 +7,6 @@ import androidx.lifecycle.viewModelScope
 import com.github.damontecres.wholphin.data.JellyfinServerDao
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.JellyfinUserPreferences
-import com.github.damontecres.wholphin.data.model.ThemeAudience
-import com.github.damontecres.wholphin.services.ThemeCatalogueService
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.UserProfileSettings
 import com.github.damontecres.wholphin.services.BackdropService
@@ -48,7 +44,6 @@ class UserPreferencesViewModel
         val screensaverService: ScreensaverService,
         private val serverRepository: ServerRepository,
         private val serverDao: JellyfinServerDao,
-        private val themeCatalogueService: ThemeCatalogueService,
     ) : ViewModel() {
         private val mutex = Mutex()
 
@@ -141,21 +136,6 @@ class UserPreferencesViewModel
         init {
             viewModelScope.launchIO {
                 serverLanguages.value = api.localizationApi.getCultures().content
-            }
-        }
-
-        /** Which set of themed rows this profile gets */
-        @OptIn(ExperimentalCoroutinesApi::class)
-        val themeAudience: StateFlow<ThemeAudience> =
-            currentUser
-                .flatMapLatest { user ->
-                    if (user == null) flowOf(ThemeAudience.ADULTS) else themeCatalogueService.audienceFlow(user.id)
-                }.stateIn(viewModelScope, SharingStarted.Eagerly, ThemeAudience.ADULTS)
-
-        fun setThemeAudience(audience: ThemeAudience) {
-            viewModelScope.launchIO {
-                val user = currentUser.first { it != null }!!
-                themeCatalogueService.setAudience(user.id, audience)
             }
         }
 

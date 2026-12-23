@@ -16,6 +16,29 @@ enum class ThemeAudience(
 }
 
 /**
+ * What a profile has picked for its themed rows. Until someone picks, it is [AUTOMATIC].
+ */
+enum class ThemeAudienceChoice {
+    AUTOMATIC,
+    ADULTS,
+    KIDS,
+}
+
+/**
+ * Which set a profile gets. An explicit pick always wins; otherwise a profile with a parental
+ * age limit set in Jellyfin gets the kids set and everyone else the adults set.
+ */
+fun resolveThemeAudience(
+    choice: ThemeAudienceChoice,
+    hasParentalLimit: Boolean,
+): ThemeAudience =
+    when (choice) {
+        ThemeAudienceChoice.ADULTS -> ThemeAudience.ADULTS
+        ThemeAudienceChoice.KIDS -> ThemeAudience.KIDS
+        ThemeAudienceChoice.AUTOMATIC -> if (hasParentalLimit) ThemeAudience.KIDS else ThemeAudience.ADULTS
+    }
+
+/**
  * The themed rows that are active today, as served by the catalogue
  * (`GET <address>/api/themes/active?audience=kids|adults`).
  *
