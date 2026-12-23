@@ -3,6 +3,7 @@ package com.github.damontecres.wholphin.ui.main
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +37,7 @@ import com.github.damontecres.wholphin.ui.components.LoadingPage
 import com.github.damontecres.wholphin.ui.data.AddPlaylistViewModel
 import com.github.damontecres.wholphin.ui.data.ItemDetailsDialog
 import com.github.damontecres.wholphin.ui.data.ItemDetailsDialogInfo
+import com.github.damontecres.wholphin.ui.data.RowColumn
 import com.github.damontecres.wholphin.ui.data.WatchlistViewModel
 import com.github.damontecres.wholphin.ui.detail.PlaylistDialog
 import com.github.damontecres.wholphin.ui.launchIO
@@ -209,6 +211,11 @@ fun ForYouPage(
                 }
             } else {
                 var position by rememberPosition()
+                // The set of rows can shrink (a theme ended, or the profile switched between kids
+                // and adults): never leave the highlight pointing at a row that is gone
+                LaunchedEffect(state.rows.size) {
+                    if (position.row >= state.rows.size) position = RowColumn(0, 0)
+                }
                 val contextActions =
                     remember {
                         ContextMenuActions(
