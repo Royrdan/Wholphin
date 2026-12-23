@@ -86,6 +86,8 @@ class TestHomeRowSamples {
                 ),
                 HomeRowConfig.NewEpisodes(),
                 HomeRowConfig.Watchlist(),
+                HomeRowConfig.ThemedRow(),
+                HomeRowConfig.ThemedRow(themeId = "christmas-movie-night-2026", title = "Christmas Movie Night"),
             )
     }
 
@@ -112,6 +114,7 @@ class TestHomeRowSamples {
                 is HomeRowConfig.CustomEndpoint -> foundTypes.add(it::class)
                 is HomeRowConfig.NewEpisodes -> foundTypes.add(it::class)
                 is HomeRowConfig.Watchlist -> foundTypes.add(it::class)
+                is HomeRowConfig.ThemedRow -> foundTypes.add(it::class)
             }
         }
         Assert.assertEquals(HomeRowConfig::class.sealedSubclasses.size, foundTypes.size)

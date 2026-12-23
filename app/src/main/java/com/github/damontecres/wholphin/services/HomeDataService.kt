@@ -79,6 +79,7 @@ class HomeDataService
         private val imageUrlService: ImageUrlService,
         private val suggestionService: SuggestionService,
         private val watchlistService: WatchlistService,
+        private val themeCatalogueService: ThemeCatalogueService,
         // Custom: the New-episodes hand-off reads the current layout, and inline suggestions reuse
         // the taste ranking from the default-layout builder.
         private val homeSettingsService: HomeSettingsService,
@@ -793,6 +794,41 @@ class HomeDataService
                     } catch (ex: Exception) {
                         Timber.w(ex, "Custom endpoint %s failed", row.endpoint)
                         HomeRowLoadingState.Error(title, exception = ex)
+                    }
+                }
+
+                is HomeRowConfig.ThemedRow -> {
+                    // Only rows the catalogue lists as active today, with enough ready items
+                    val themes = themeCatalogueService.activeCatalogue(userDto.id).catalogue.visibleRows
+                    val themeId = row.themeId
+                    if (themeId == null) {
+                        // "All active themes" outside the home page (the home page swaps it for
+                        // one row per theme before loading): one combined row
+                        val items =
+                            themes
+                                .flatMap { themeCatalogueService.fetchItems(it, userDto.id, row.viewOptions.useSeries) }
+                                .distinctBy { it.id }
+                                .take(limit)
+                        Success(
+                            ResStringProvider(R.string.themed_rows_all),
+                            items,
+                            row.viewOptions,
+                            rowType = row,
+                            showViewMore = false,
+                        )
+                    } else {
+                        val theme = themes.firstOrNull { it.id == themeId }
+                        val items =
+                            theme
+                                ?.let { themeCatalogueService.fetchItems(it, userDto.id, row.viewOptions.useSeries) }
+                                .orEmpty()
+                        Success(
+                            StringStringProvider(theme?.title ?: row.title ?: themeId),
+                            items,
+                            row.viewOptions,
+                            rowType = row,
+                            showViewMore = false,
+                        )
                     }
                 }
                 },

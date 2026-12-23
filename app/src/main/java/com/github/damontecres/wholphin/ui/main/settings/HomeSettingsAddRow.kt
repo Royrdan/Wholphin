@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.ui.main.settings
 
+import com.github.damontecres.wholphin.data.model.ThemeRow
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -22,6 +23,8 @@ fun HomeSettingsAddRow(
     onClick: (Library) -> Unit,
     onClickMeta: (MetaRowType) -> Unit,
     modifier: Modifier,
+    themes: List<ThemeRow> = emptyList(),
+    onClickTheme: (ThemeRow?) -> Unit = {},
     firstFocus: FocusRequester = remember { FocusRequester() },
 ) {
 //    LaunchedEffect(Unit) { firstFocus.tryRequestFocus() }
@@ -47,6 +50,26 @@ fun HomeSettingsAddRow(
                     headlineText = stringResource(type.stringId),
                     onClick = { onClickMeta.invoke(type) },
                     modifier = Modifier.ifElse(index == 0, Modifier.focusRequester(firstFocus)),
+                )
+            }
+            item {
+                TitleText(stringResource(R.string.for_you))
+                HorizontalDivider()
+            }
+            item {
+                HomeSettingsListItem(
+                    selected = false,
+                    headlineText = stringResource(R.string.themed_rows_all),
+                    onClick = { onClickTheme.invoke(null) },
+                    modifier = Modifier,
+                )
+            }
+            itemsIndexed(themes) { _, theme ->
+                HomeSettingsListItem(
+                    selected = false,
+                    headlineText = stringResource(R.string.themed_row_one, theme.title),
+                    onClick = { onClickTheme.invoke(theme) },
+                    modifier = Modifier,
                 )
             }
             item {

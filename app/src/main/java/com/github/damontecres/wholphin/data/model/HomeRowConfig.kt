@@ -238,6 +238,25 @@ sealed interface HomeRowConfig {
     ) : HomeRowConfig {
         override fun updateViewOptions(viewOptions: HomeRowViewOptions): CustomEndpoint = this.copy(viewOptions = viewOptions)
     }
+
+    /**
+     * A themed row from the "For You" catalogue (see ThemeCatalogueService).
+     *
+     * With a [themeId] it is that one theme, shown only while the catalogue lists it as active.
+     * Without one it stands for every theme active today: the home page swaps it for one row per
+     * theme, in catalogue order.
+     *
+     * @param title the theme's title when it was added, used while the catalogue is not loaded
+     */
+    @Serializable
+    @SerialName("ThemedRow")
+    data class ThemedRow(
+        val themeId: String? = null,
+        val title: String? = null,
+        override val viewOptions: HomeRowViewOptions = HomeRowViewOptions(),
+    ) : HomeRowConfig {
+        override fun updateViewOptions(viewOptions: HomeRowViewOptions): ThemedRow = this.copy(viewOptions = viewOptions)
+    }
 }
 
 @Serializable

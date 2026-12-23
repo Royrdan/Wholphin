@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.ui.main.settings
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -151,7 +152,11 @@ fun HomeSettingsPage(
                             }
 
                             is HomeSettingsDestination.AddRow -> {
+                                val activeThemes by viewModel.activeThemes.collectAsState()
+                                LaunchedEffect(Unit) { viewModel.loadActiveThemes() }
                                 HomeSettingsAddRow(
+                                    themes = activeThemes,
+                                    onClickTheme = { theme -> addRow { viewModel.addThemedRow(theme) } },
                                     libraries = state.libraries,
                                     showDiscover = discoverEnabled,
                                     onClick = { backStack.add(ChooseRowType(it)) },

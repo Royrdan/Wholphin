@@ -1,5 +1,8 @@
 package com.github.damontecres.wholphin.ui.main.settings
 
+import com.github.damontecres.wholphin.data.model.ThemeRow
+import com.github.damontecres.wholphin.services.ThemeCatalogueService
+import com.github.damontecres.wholphin.services.themedRowTitle
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.runtime.Immutable
@@ -90,6 +93,7 @@ class HomeSettingsViewModel
         private val serverPluginApi: ServerPluginApi,
         val preferencesDataStore: DataStore<AppPreferences>,
         val navigationManager: NavigationManager,
+        private val themeCatalogueService: ThemeCatalogueService,
     ) : ViewModel() {
         private val _state = MutableStateFlow(HomePageSettingsState.EMPTY)
         val state: StateFlow<HomePageSettingsState> = _state
@@ -439,6 +443,34 @@ class HomeSettingsViewModel
                 }
                 fetchRowData()
             }
+
+        /**
+         * Add a themed row: one theme, or with null every theme active on the day
+         */
+        fun addThemedRow(theme: ThemeRow?): Job =
+            viewModelScope.launchIO {
+                val id = idCounter++
+                val config = HomeRowConfig.ThemedRow(themeId = theme?.id, title = theme?.title)
+                val newRow = HomeRowConfigDisplay(id = id, title = themedRowTitle(config), config = config)
+                updateState {
+                    it.copy(
+                        loading = LoadingState.Loading,
+                        rows = it.rows.toMutableList().apply { add(newRow) },
+                    )
+                }
+                fetchRowData()
+            }
+
+        /**
+         * The themes active today, for the add-row list
+         */
+        val activeThemes = MutableStateFlow<List<ThemeRow>>(emptyList())
+
+        fun loadActiveThemes() {
+            viewModelScope.launchIO {
+                activeThemes.value = themeCatalogueService.activeCatalogue().catalogue.visibleRows
+            }
+        }
 
         fun addFavoriteRow(type: BaseItemKind): Job =
             viewModelScope.launchIO {
@@ -822,6 +854,10 @@ class HomeSettingsViewModel
 
                                 is HomeRowConfig.CustomEndpoint -> {
                                     it.config
+                                }
+
+                                is HomeRowConfig.ThemedRow -> {
+                                    it.config.updateViewOptions(preset.movieLibrary)
                                 }
                             }
                         it.copy(config = newConfig)

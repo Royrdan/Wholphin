@@ -740,6 +740,10 @@ class HomeSettingsService
                         config,
                     )
                 }
+
+                is HomeRowConfig.ThemedRow -> {
+                    HomeRowConfigDisplay(id, themedRowTitle(config), config)
+                }
             }
 
         private suspend fun getItemName(
@@ -779,6 +783,16 @@ class HomeSettingsService
                     allowTrailingComma = true
                 }
         }
+    }
+
+/**
+ * The name a themed row goes by in the home screen editor
+ */
+fun themedRowTitle(config: HomeRowConfig.ThemedRow): StringProvider =
+    if (config.themeId == null) {
+        ResStringProvider(R.string.themed_rows_all)
+    } else {
+        ResArgStringProvider(R.string.themed_row_one, config.title ?: config.themeId)
     }
 
 /**

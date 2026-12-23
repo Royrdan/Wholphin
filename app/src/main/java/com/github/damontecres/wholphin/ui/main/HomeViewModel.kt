@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.ui.main
 
+import com.github.damontecres.wholphin.services.ThemeCatalogueService
 import android.content.Context
 import android.widget.Toast
 import androidx.lifecycle.ViewModel
@@ -75,6 +76,7 @@ class HomeViewModel
         private val mediaManagementService: MediaManagementService,
         private val latestNextUpService: LatestNextUpService,
         private val watchlistService: WatchlistService,
+        private val themeCatalogueService: ThemeCatalogueService,
     ) : ViewModel() {
         private val _state = MutableStateFlow(HomeState.EMPTY)
         val state: StateFlow<HomeState> = _state
@@ -184,10 +186,13 @@ class HomeViewModel
 
         suspend fun loadHomeRows(
             userDto: ServerUserConfig,
-            settings: HomePageResolvedSettings,
+            savedSettings: HomePageResolvedSettings,
         ) {
             Timber.i("Starting loadHomeRows")
             try {
+                // An "all active themed rows" entry becomes one row per theme active today.
+                // Never throws, and changes nothing if the layout has no such entry.
+                val settings = themeCatalogueService.expandForHome(savedSettings)
                 val preferences = userPreferencesService.getCurrent()
                 val prefs = preferences.appPreferences.homePagePreferences
 
