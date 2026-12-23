@@ -157,6 +157,10 @@ sealed class Destination(
     @Serializable
     data object Discover : Destination(false)
 
+    /** Themed rows that are active today */
+    @Serializable
+    data object ForYou : Destination(false)
+
     @Serializable
     data class DiscoveredItem(
         val item: DiscoverItem,

@@ -135,6 +135,13 @@ class NavDrawerViewModel
                     )
                 }
 
+                NavDrawerItem.ForYou -> {
+                    setIndex(index)
+                    navigationManager.navigateToFromDrawer(
+                        Destination.ForYou,
+                    )
+                }
+
                 NavDrawerItem.More -> {
                     setShowMore(!state.value.moreExpanded)
                 }
@@ -178,6 +185,7 @@ class NavDrawerViewModel
                             is NavDrawerItem.Favorites -> Destination.Favorites
                             is NavDrawerItem.Downloads -> Destination.Downloads
                             is NavDrawerItem.Discover -> Destination.Discover
+                            is NavDrawerItem.ForYou -> Destination.ForYou
                             else -> null
                         }
                     }
@@ -244,6 +252,13 @@ sealed interface NavDrawerItem {
             get() = "a_downloads"
 
         override fun name(context: Context): String = context.getString(R.string.downloads_title)
+    }
+
+    object ForYou : NavDrawerItem {
+        override val id: String
+            get() = "a_for_you"
+
+        override fun name(context: Context): String = context.getString(R.string.for_you)
     }
 
     object More : NavDrawerItem {
@@ -685,6 +700,10 @@ fun NavigationDrawerScope.NavItem(
 
                 NavDrawerItem.Downloads -> {
                     R.string.fa_download
+                }
+
+                NavDrawerItem.ForYou -> {
+                    R.string.fa_star
                 }
 
                 NavDrawerItem.More -> {

@@ -195,6 +195,7 @@ class NavDrawerService
             val builtins =
                 buildList {
                     add(NavDrawerItem.Favorites)
+                    add(NavDrawerItem.ForYou)
                     add(NavDrawerItem.Downloads)
                     if (discoverActive) add(NavDrawerItem.Discover)
                 }

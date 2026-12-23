@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.ui.nav
 
+import com.github.damontecres.wholphin.ui.main.ForYouPage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
@@ -385,6 +386,13 @@ fun DestinationContent(
 
         Destination.Debug -> {
             DebugPage(preferences, modifier)
+        }
+
+        Destination.ForYou -> {
+            ForYouPage(
+                preferences = preferences,
+                modifier = modifier,
+            )
         }
 
         Destination.Discover -> {
